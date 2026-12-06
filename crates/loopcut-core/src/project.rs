@@ -11,7 +11,7 @@ use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const VERSION: u32 = 1;
-/// A project for `demo.mp4` is `demo.mp4.loopcut.json`.
+/// A project file's name ends in this.
 pub const FILE_SUFFIX: &str = ".loopcut.json";
 const MIN_CLIP_SECONDS: f64 = 0.1;
 const EPSILON: f64 = 1e-6;
@@ -292,6 +292,23 @@ fn number(id: &str) -> &str {
     &id[1..]
 }
 
+/// `joined` with `.` and `..` folded away, by reading the path.
+fn tidy(joined: &Path) -> PathBuf {
+    let mut path = PathBuf::new();
+    for part in joined.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(path.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                path.pop();
+            }
+            _ => path.push(part),
+        }
+    }
+    path
+}
+
 impl Project {
     pub fn new(source: String) -> Project {
         Project {
@@ -306,24 +323,17 @@ impl Project {
     /// Where the source is, with `.` and `..` folded away so that the same file always has the
     /// same path (the window's file access is granted by path). Done by reading the path, not
     /// the disk: `canonicalize` would add a `\?\` prefix on Windows.
+    ///
+    /// A project in the projects folder names its source by its full path. One kept beside its
+    /// source (as all were once, and as one made at a path the caller chose still is) names it
+    /// from the project file's folder.
     pub fn source_path(&self, project_path: &Path) -> PathBuf {
-        let joined = project_path
-            .parent()
-            .unwrap_or(Path::new(""))
-            .join(&self.source);
-        let mut path = PathBuf::new();
-        for part in joined.components() {
-            match part {
-                Component::CurDir => {}
-                Component::ParentDir
-                    if matches!(path.components().next_back(), Some(Component::Normal(_))) =>
-                {
-                    path.pop();
-                }
-                _ => path.push(part),
-            }
-        }
-        path
+        tidy(
+            &project_path
+                .parent()
+                .unwrap_or(Path::new(""))
+                .join(&self.source),
+        )
     }
 
     /// Adds a clip and returns its id. Nothing is checked here; `validate` does that.
@@ -581,38 +591,101 @@ impl Loaded {
     }
 }
 
-/// The project file for `arg`, which is either the source video or the project file itself.
-pub fn project_path(arg: &Path) -> PathBuf {
-    if arg.to_string_lossy().ends_with(FILE_SUFFIX) {
-        return arg.to_path_buf();
-    }
-    let mut path = arg.as_os_str().to_owned();
+/// The folder projects are kept in: `projects` in the per-user data folder. `None` if the user
+/// has no such folder; projects are then kept beside their sources.
+pub fn folder() -> Option<PathBuf> {
+    Some(crate::recents::data_folder()?.join("projects"))
+}
+
+fn names_project(arg: &Path) -> bool {
+    arg.to_string_lossy().ends_with(FILE_SUFFIX)
+}
+
+/// Where the project of a source was kept before projects had a folder of their own: beside it.
+fn beside(source: &Path) -> PathBuf {
+    let mut path = source.as_os_str().to_owned();
     path.push(FILE_SUFFIX);
     PathBuf::from(path)
 }
 
-/// Creates the project file beside the source. `arg` is the source video or, like everywhere
-/// else, the project file for it. Never replaces an existing project.
+/// The full path of `path`, without `.` or `..`.
+fn full(path: &Path) -> PathBuf {
+    tidy(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()))
+}
+
+/// The project file for `arg`, which is either the source video or the project file itself. A
+/// source's project is in the projects folder, named after the source and a mark made from its
+/// full path, so that two videos of one name in different folders each have their own.
+pub fn project_path(arg: &Path) -> PathBuf {
+    project_path_in(folder().as_deref(), arg)
+}
+
+/// `project_path` with the projects folder given: `None` keeps projects beside their sources.
+pub fn project_path_in(folder: Option<&Path>, arg: &Path) -> PathBuf {
+    if names_project(arg) {
+        return arg.to_path_buf();
+    }
+    let Some(folder) = folder else {
+        return beside(arg);
+    };
+    let source = full(arg);
+    let text = source.to_string_lossy();
+    // Windows does not tell `Demo.mp4` from `demo.mp4`.
+    let text = if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text.into_owned()
+    };
+    // FNV-1a: the mark must be the same in every version of LoopCut.
+    let mark = text.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    let name = source.file_name().unwrap_or_default().to_string_lossy();
+    folder.join(format!("{name}-{mark:08x}{FILE_SUFFIX}"))
+}
+
+/// `project_path`, after moving a project still kept beside its source into the projects folder.
+fn located(arg: &Path) -> Result<PathBuf> {
+    let path = project_path(arg);
+    let old = beside(arg);
+    if !names_project(arg) && path != old && !path.exists() && old.is_file() {
+        let mut project = read(&old, arg)?;
+        project.source = text_of(&full(&project.source_path(&old)))?;
+        save(&path, &project)?;
+        std::fs::remove_file(&old)
+            .map_err(|e| Error(format!("cannot remove {}: {e}", old.display())))?;
+    }
+    Ok(path)
+}
+
+fn text_of(path: &Path) -> Result<String> {
+    path.to_str()
+        .map(str::to_string)
+        .ok_or_else(|| Error(format!("path is not text: {}", path.display())))
+}
+
+/// Creates the project of a source, in the projects folder. `arg` is the source video; or a
+/// project file's path, to make it at that very place, for the video beside it that it is named
+/// after. Never replaces an existing project.
 pub fn create(arg: &Path) -> Result<Loaded> {
     let source = arg
         .to_str()
         .and_then(|a| a.strip_suffix(FILE_SUFFIX))
         .map_or(arg, Path::new);
     let facts = probe(source)?;
-    let name = source.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-        Error(format!(
-            "source file name is not text: {}",
-            source.display()
-        ))
-    })?;
-    let path = project_path(source);
+    let (path, names) = if names_project(arg) {
+        let name = source.file_name().unwrap_or_default();
+        (arg.to_path_buf(), text_of(Path::new(name))?)
+    } else {
+        (located(arg)?, text_of(&full(source))?)
+    };
     if path.exists() {
         return Err(Error(format!(
             "{} already exists; LoopCut will not replace it",
             path.display()
         )));
     }
-    let project = Project::new(name.to_string());
+    let project = Project::new(names);
     project.validate(facts.length)?;
     save(&path, &project)?;
     Ok(Loaded {
@@ -624,16 +697,23 @@ pub fn create(arg: &Path) -> Result<Loaded> {
 
 /// What opening a source in the window does: the project if there is one, else a new one.
 pub fn open_or_create(arg: &Path) -> Result<Loaded> {
-    if project_path(arg).exists() {
+    if located(arg)?.exists() {
         open(arg)
     } else {
         create(arg)
     }
 }
 
+/// The source a project file is for, read from the file and nothing else checked. `None` if it
+/// cannot be read.
+pub fn source_of(project_file: &Path) -> Option<PathBuf> {
+    let project = read(project_file, project_file).ok()?;
+    Some(project.source_path(project_file))
+}
+
 /// Reads and checks the project for `arg` and probes its source.
 pub fn open(arg: &Path) -> Result<Loaded> {
-    let path = project_path(arg);
+    let path = located(arg)?;
     let project = read(&path, arg)?;
     let facts = probe(&project.source_path(&path))?;
     checked(path, project, facts)
@@ -738,6 +818,9 @@ fn save(path: &Path, project: &Project) -> Result<()> {
         SAVES.fetch_add(1, Ordering::Relaxed)
     ));
     let write = || -> std::io::Result<()> {
+        if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
+            std::fs::create_dir_all(folder)?;
+        }
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
@@ -1179,12 +1262,28 @@ mod tests {
 
     #[test]
     fn project_paths_come_from_the_source_or_the_project() {
+        let folder = Path::new("data/projects");
+        let at = |arg: &str| project_path_in(Some(folder), Path::new(arg));
+        let name = |path: PathBuf| path.file_name().unwrap().to_str().unwrap().to_string();
+        // In the projects folder, named after the video and a mark of where it is.
+        let kept = at("a/demo.mp4");
+        assert_eq!(kept.parent(), Some(folder));
+        let named = name(kept.clone());
+        assert!(
+            named.starts_with("demo.mp4-") && named.ends_with(FILE_SUFFIX),
+            "{named}"
+        );
+        // The same video however it is spelt; another video of the same name has its own.
+        assert_eq!(at("a/./x/../demo.mp4"), kept);
+        assert_ne!(at("b/demo.mp4"), kept);
+        // A project file is itself, wherever it is.
         assert_eq!(
-            project_path(Path::new("a/demo.mp4")),
+            at("a/demo.mp4.loopcut.json"),
             PathBuf::from("a/demo.mp4.loopcut.json")
         );
+        // With no projects folder, beside the video.
         assert_eq!(
-            project_path(Path::new("a/demo.mp4.loopcut.json")),
+            project_path_in(None, Path::new("a/demo.mp4")),
             PathBuf::from("a/demo.mp4.loopcut.json")
         );
         assert_eq!(

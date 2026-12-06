@@ -31,6 +31,8 @@ fn cancelling_stops_the_encode_and_removes_the_partial_file() {
         "{}",
         String::from_utf8_lossy(&made.stderr)
     );
+    // A project outlives the folder of its video: drop what an earlier run left for this path.
+    let _ = std::fs::remove_file(project::project_path(&source));
     let mut loaded = project::create(&source).unwrap();
     loaded
         .project
@@ -67,7 +69,7 @@ fn cancelling_stops_the_encode_and_removes_the_partial_file() {
         .collect();
     left.sort();
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(left, ["long.mp4", "long.mp4.loopcut.json"]);
+    assert_eq!(left, ["long.mp4"]);
 }
 
 #[test]
@@ -83,6 +85,8 @@ fn a_failure_reports_the_files_finished_before_it() {
         .output()
         .unwrap();
     assert!(made.status.success());
+    // A project outlives the folder of its video: drop what an earlier run left for this path.
+    let _ = std::fs::remove_file(project::project_path(&source));
     let mut loaded = project::create(&source).unwrap();
     loaded.project.add_clip(Some("one".into()), 0.0, 1.0, true);
     loaded.project.add_clip(Some("two".into()), 1.0, 2.0, true);

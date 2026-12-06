@@ -172,8 +172,12 @@ impl Server {
     }
 }
 
-fn project_file(source: &Path) -> String {
-    format!("{}.loopcut.json", source.display())
+/// Where a source's project is when LoopCut runs with `data` as its data folder.
+fn project_file(data: &Path, source: &Path) -> String {
+    loopcut_core::project::project_path_in(Some(&data.join("projects")), source)
+        .to_str()
+        .unwrap()
+        .to_string()
 }
 
 #[test]
@@ -289,7 +293,7 @@ fn an_agent_can_tighten_a_clip_by_half_a_second_and_read_it_back() {
     assert_eq!(added["project"]["clips"][0]["out"], 4.0);
 
     // The agent reads the clip, then pulls its out point in by half a second.
-    let read = server.ok("read_project", json!({ "path": project_file(&source) }));
+    let read = server.ok("read_project", json!({ "path": project_file(dir.path(), &source) }));
     let out = read["project"]["clips"][0]["out"].as_f64().unwrap();
     assert_eq!(read["facts"]["length"], 5.0);
     let tightened = server.ok(
@@ -367,7 +371,7 @@ fn an_invalid_change_names_the_rule_and_leaves_the_file_untouched() {
     let mut server = Server::start(dir.path());
     server.ok("create_project", json!({ "path": source }));
     server.ok("add_clip", json!({ "path": source, "in": 1.0, "out": 2.0 }));
-    let before = std::fs::read(project_file(&source)).unwrap();
+    let before = std::fs::read(project_file(dir.path(), &source)).unwrap();
 
     let (is_error, text) = server.call(
         "set_clip",
@@ -425,7 +429,7 @@ fn an_invalid_change_names_the_rule_and_leaves_the_file_untouched() {
         assert!(is_error, "{tool} should have been refused");
         assert!(text.contains(fragment), "{tool}: {text}");
     }
-    assert_eq!(std::fs::read(project_file(&source)).unwrap(), before);
+    assert_eq!(std::fs::read(project_file(dir.path(), &source)).unwrap(), before);
 }
 
 #[test]
@@ -484,7 +488,7 @@ fn creating_or_reading_a_project_puts_it_on_the_recents_list_that_the_command_li
     server.ok("create_project", json!({ "path": source }));
     let recent = server.ok("list_recent_projects", json!({}));
     let listed = recent["projects"][0].as_str().unwrap();
-    assert_eq!(Path::new(listed), Path::new(&project_file(&source)));
+    assert_eq!(Path::new(listed), Path::new(&project_file(&data, &source)));
 
     let cli = Command::new(env!("CARGO_BIN_EXE_loopcut"))
         .arg("recents")
@@ -518,7 +522,7 @@ fn the_command_line_adds_to_the_same_recents_list_and_prints_it_as_json() {
     let listed: Value = serde_json::from_str(&loopcut(&["recents", "--json"])).unwrap();
     assert_eq!(
         Path::new(listed["projects"][0].as_str().unwrap()),
-        Path::new(&project_file(&source))
+        Path::new(&project_file(&data, &source))
     );
 
     // An Agent reading it through MCP puts it first again.
@@ -530,7 +534,7 @@ fn the_command_line_adds_to_the_same_recents_list_and_prints_it_as_json() {
     let recent = server.ok("list_recent_projects", json!({}));
     assert_eq!(
         Path::new(recent["projects"][0].as_str().unwrap()),
-        Path::new(&project_file(&source))
+        Path::new(&project_file(&data, &source))
     );
     assert_eq!(recent["projects"].as_array().unwrap().len(), 2);
 }
@@ -540,7 +544,8 @@ fn every_command_line_command_that_opens_a_project_puts_it_on_the_recents_list()
     let dir = TempDir::new();
     let source = dir.source();
     let src = source.to_str().unwrap();
-    let project = project_file(&source);
+    let setup = dir.path().join("setup");
+    let project = project_file(&setup, &source);
     let proj = project.as_str();
     let run = |data: &Path, args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_loopcut"))
@@ -567,15 +572,16 @@ fn every_command_line_command_that_opens_a_project_puts_it_on_the_recents_list()
 
     let out = dir.path().join("out");
     let out = out.to_str().unwrap();
+    // Each runs with a data folder of its own, so it names the project by its file.
     let commands: Vec<Vec<&str>> = vec![
-        vec!["clip", "add", src, "--in", "2", "--out", "3"],
-        vec!["clip", "set", src, "c1", "--name", "x"],
-        vec!["clip", "rm", src, "c1"],
-        vec!["bookmark", "add", src, "--at", "4"],
-        vec!["bookmark", "set", src, "b1", "--name", "x"],
-        vec!["bookmark", "rm", src, "b1"],
-        vec!["settings", "set", src, "--fps", "10"],
-        vec!["export", src, "--format", "gif", "--out", out],
+        vec!["clip", "add", proj, "--in", "2", "--out", "3"],
+        vec!["clip", "set", proj, "c1", "--name", "x"],
+        vec!["clip", "rm", proj, "c1"],
+        vec!["bookmark", "add", proj, "--at", "4"],
+        vec!["bookmark", "set", proj, "b1", "--name", "x"],
+        vec!["bookmark", "rm", proj, "b1"],
+        vec!["settings", "set", proj, "--fps", "10"],
+        vec!["export", proj, "--format", "gif", "--out", out],
         vec!["info", proj],
     ];
     for (n, args) in commands.iter().enumerate() {

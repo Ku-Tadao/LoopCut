@@ -10,17 +10,22 @@ pub const CAP: usize = 20;
 pub const DATA_DIR_ENV: &str = "LOOPCUT_DATA_DIR";
 const FILE_NAME: &str = "recents.json";
 
-/// Where the list lives: `LOOPCUT_DATA_DIR`, else `%APPDATA%\LoopCut` on Windows or
-/// `~/Library/Application Support/LoopCut` on macOS. `None` if the user has no such folder.
-pub fn default_file() -> Option<PathBuf> {
-    let folder = match std::env::var_os(DATA_DIR_ENV).filter(|v| !v.is_empty()) {
+/// The per-user folder LoopCut keeps its own files in: `LOOPCUT_DATA_DIR`, else
+/// `%APPDATA%\LoopCut` on Windows or `~/Library/Application Support/LoopCut` on macOS. `None`
+/// if the user has no such folder.
+pub fn data_folder() -> Option<PathBuf> {
+    Some(match std::env::var_os(DATA_DIR_ENV).filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None if cfg!(windows) => PathBuf::from(std::env::var_os("APPDATA")?).join("LoopCut"),
         None => {
             PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/LoopCut")
         }
-    };
-    Some(folder.join(FILE_NAME))
+    })
+}
+
+/// Where the list lives: in the data folder.
+pub fn default_file() -> Option<PathBuf> {
+    Some(data_folder()?.join(FILE_NAME))
 }
 
 /// The remembered project files, most recent first. Files that are gone are left out. A list

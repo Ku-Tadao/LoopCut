@@ -79,7 +79,9 @@ In the window, open a video with the button, by dropping it on the window, or by
 
 **Export.** `Export all` writes every Clip whose export is on, `Export selected` the selected one, and the Export button at the top, like Ctrl/Cmd+E, does whichever fits (the selected Clip, else all). A bar shows the Clip being encoded and how far it is, and says so when a Size target made it start again. Cancel stops FFmpeg and removes the unfinished file; closing the window does the same. Files go beside the Source, nothing is overwritten, and one Export runs at a time (Clips of an Export run one after another). When it ends the panel lists each file with its size, or the reason it stopped (a Clip that cannot meet the Size target says so), and keeps the files finished before that; `Open folder` shows the first of them in your file browser. Everything the window changes is written to the Project file at once, as with the command line.
 
-The command line edits the Project file (`demo.mp4.loopcut.json`, beside the Source). Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
+A Project is one JSON file, kept in LoopCut's own folder and not beside the video: `%APPDATA%\LoopCut\projects` on Windows, `~/Library/Application Support/LoopCut/projects` on macOS (or `projects` in the folder `LOOPCUT_DATA_DIR` names). It is named after the video plus a mark of the video's folder, and holds the video's full path, so a video that is moved or renamed starts a new Project. A Project file from an older LoopCut, still beside its video, is moved there the first time that video is opened. `loopcut show demo.mp4 --json` prints where a video's Project file is.
+
+The command line edits that Project file. Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
 
 Width and fps are whole numbers (so 29.97 fps cannot be set). A Source must have moving picture: a still image, or audio with cover art, is refused.
 

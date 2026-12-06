@@ -210,6 +210,8 @@ mod tests {
             .output()
             .unwrap();
             assert!(out.status.success());
+            // A project outlives the folder of its video: drop what an earlier run left for this path.
+            let _ = std::fs::remove_file(project::project_path(&source));
             (Folder(folder), project::create(&source).unwrap())
         }
 

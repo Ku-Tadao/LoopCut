@@ -14,6 +14,8 @@ fn folder(label: &str) -> PathBuf {
 }
 
 fn make_video(path: &Path) {
+    // A project outlives the folder of its video: drop what an earlier run left for this path.
+    let _ = std::fs::remove_file(project::project_path(path));
     let out = Command::new(find_tool("ffmpeg").expect("run `node scripts/fetch-ffmpeg.mjs`"))
         .args([
             "-y",
@@ -41,8 +43,11 @@ fn a_source_without_a_project_gets_one_and_a_source_with_one_keeps_its_clips() {
     make_video(&source);
 
     let first = project::open_or_create(&source).unwrap();
-    assert_eq!(first.path, dir.join(format!("demo.mp4{FILE_SUFFIX}")));
+    // In the projects folder, not beside the video; the file says where the video is.
+    assert_eq!(first.path.parent(), project::folder().as_deref());
     assert!(first.path.is_file());
+    assert!(!dir.join(format!("demo.mp4{FILE_SUFFIX}")).exists());
+    assert_eq!(first.project.source_path(&first.path), source);
     assert!(first.project.clips.is_empty());
     assert_eq!(first.facts.length, 2.0);
 
@@ -54,6 +59,24 @@ fn a_source_without_a_project_gets_one_and_a_source_with_one_keeps_its_clips() {
             1
         );
     }
+}
+
+#[test]
+fn a_project_kept_beside_its_video_is_moved_to_the_projects_folder_when_the_video_is_opened() {
+    let dir = folder("move-in");
+    let source = dir.join("demo.mp4");
+    make_video(&source);
+    // As projects were kept once: beside the video, naming it by its file name.
+    let old = dir.join(format!("demo.mp4{FILE_SUFFIX}"));
+    project::open_or_create(&old).unwrap();
+    project::update(&old, |p| Ok(p.add_clip(None, 0.5, 1.5, true))).unwrap();
+
+    let moved = project::open_or_create(&source).unwrap();
+    assert_eq!(moved.path.parent(), project::folder().as_deref());
+    assert!(!old.exists(), "the old file is gone, not left as a copy");
+    assert_eq!(moved.project.clips.len(), 1);
+    assert_eq!(moved.project.source_path(&moved.path), source);
+    assert_eq!(project::source_of(&moved.path), Some(source));
 }
 
 #[test]

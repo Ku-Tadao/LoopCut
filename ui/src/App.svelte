@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { onFileDrop, startPath } from './lib/api'
   import { exporting, exportSelectedOrAll, followExport, startExport } from './lib/export.svelte'
+  import { baseName } from './lib/exporting'
   import Icon from './lib/Icon.svelte'
   import Player from './lib/Player.svelte'
   import Projects from './lib/Projects.svelte'
@@ -119,7 +120,7 @@
     </button>
     {#if app.opened && facts}
       <div class="file">
-        <b>{app.opened.project.source}</b>
+        <b>{baseName(app.opened.sourcePath)}</b>
         <small>{formatTime(facts.length)} · {facts.width}×{facts.height} · {Number(facts.fps.toFixed(2))} fps</small>
       </div>
     {/if}

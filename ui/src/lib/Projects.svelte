@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { recentProjects } from './api'
+  import { recentProjects, type Recent } from './api'
   import { baseName } from './exporting'
   import Icon from './Icon.svelte'
   import { app, open, pickAndOpen } from './state.svelte'
@@ -7,11 +7,10 @@
   /** The projects opened lately, to go back to one, and the way to another video. `onpick` is told when one is chosen. */
   let { onpick = () => {} }: { onpick?: () => void } = $props()
 
-  let recent = $state<string[]>([])
+  let recent = $state<Recent[]>([])
   // Read each time the list comes on show, so it has what was opened since.
-  recentProjects().then((paths) => (recent = paths))
+  recentProjects().then((projects) => (recent = projects))
 
-  const name = (path: string) => baseName(path).replace(/\.loopcut\.json$/, '')
   const folder = (path: string) => path.slice(0, path.length - baseName(path).length - 1)
 
   function pick(path: string) {
@@ -23,10 +22,10 @@
 <div class="projects">
   <h2 class="heading">Recent projects <span>{recent.length}</span></h2>
   <div class="list">
-    {#each recent as path (path)}
-      <button class="row" class:current={path === app.opened?.path} title={path} onclick={() => pick(path)}>
-        <b>{name(path)}</b>
-        <small>{folder(path)}</small>
+    {#each recent as { path, source } (path)}
+      <button class="row" class:current={path === app.opened?.path} title={source} onclick={() => pick(path)}>
+        <b>{baseName(source)}</b>
+        <small>{folder(source)}</small>
       </button>
     {:else}
       <p class="empty">Videos you open are listed here, to pick up where you left off.</p>
