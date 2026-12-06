@@ -4,6 +4,7 @@
 
 mod cli;
 mod gui;
+mod preview;
 mod watch;
 
 fn main() {
