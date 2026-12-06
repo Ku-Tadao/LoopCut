@@ -4,6 +4,7 @@
 
 mod cli;
 mod edit;
+mod export;
 mod gui;
 mod mcp;
 mod preview;
