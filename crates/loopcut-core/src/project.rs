@@ -1,0 +1,945 @@
+//! The Project: its file format, its validation rules and every edit operation. Everything that
+//! loads, changes or saves a project goes through here.
+
+use crate::media::{SourceFacts, probe};
+use crate::{Error, Result};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+pub const VERSION: u32 = 1;
+/// A project for `demo.mp4` is `demo.mp4.loopcut.json`.
+pub const FILE_SUFFIX: &str = ".loopcut.json";
+const MIN_CLIP_SECONDS: f64 = 0.1;
+const EPSILON: f64 = 1e-6;
+
+const RULE_CLIP_RANGE: &str = "0 <= in < out <= source length";
+const RULE_CLIP_LENGTH: &str = "a clip is at least 0.1 s long";
+const RULE_BOOKMARK: &str = "a bookmark must lie within the source";
+const RULE_CROP: &str = "crop must lie within the picture and not be empty";
+const RULE_NAME: &str = "names must not be empty";
+const RULE_ID: &str = "ids must be unique";
+const RULE_WIDTH: &str = "width must be positive";
+const RULE_FPS: &str = "fps must be positive";
+const RULE_SIZE: &str = "size target must be positive";
+
+fn broke(detail: String, rule: &str) -> Error {
+    Error(format!("{detail} (rule: {rule})"))
+}
+
+// ---- the model ------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Project {
+    pub version: u32,
+    /// Path of the source, relative to the project file.
+    pub source: String,
+    pub settings: Settings,
+    pub clips: Vec<Clip>,
+    pub bookmarks: Vec<Bookmark>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Settings {
+    pub format: Format,
+    pub width: u32,
+    pub fps: u32,
+    pub size_target_mb: f64,
+    pub audio: bool,
+    pub crop: Option<Crop>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            format: Format::Gif,
+            width: 480,
+            fps: 15,
+            size_target_mb: 10.0,
+            audio: false,
+            crop: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Gif,
+    Webp,
+    Webm,
+    Mp4,
+}
+
+impl FromStr for Format {
+    type Err = Error;
+    fn from_str(text: &str) -> Result<Format> {
+        match text.to_ascii_lowercase().as_str() {
+            "gif" => Ok(Format::Gif),
+            "webp" => Ok(Format::Webp),
+            "webm" => Ok(Format::Webm),
+            "mp4" => Ok(Format::Mp4),
+            _ => Err(Error(format!(
+                "format must be gif, webp, webm or mp4, not {text:?}"
+            ))),
+        }
+    }
+}
+
+impl fmt::Display for Format {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Format::Gif => "gif",
+            Format::Webp => "webp",
+            Format::Webm => "webm",
+            Format::Mp4 => "mp4",
+        })
+    }
+}
+
+/// The part of the upright source picture an export keeps, as fractions from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Crop {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Clip {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "in")]
+    pub in_point: f64,
+    #[serde(rename = "out")]
+    pub out_point: f64,
+    pub export: bool,
+    #[serde(default, skip_serializing_if = "Overrides::is_empty")]
+    pub settings: Overrides,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bookmark {
+    pub id: String,
+    pub name: String,
+    pub at: f64,
+}
+
+/// Export settings a clip sets for itself; anything left `None` comes from the project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Overrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<Format>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_target_mb: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio: Option<bool>,
+    /// Absent: use the project's crop. `null`: no crop for this clip. A rectangle: this crop.
+    #[serde(
+        default,
+        deserialize_with = "present_even_if_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub crop: Option<Option<Crop>>,
+}
+
+fn present_even_if_null<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<Crop>>, D::Error> {
+    Option::<Crop>::deserialize(d).map(Some)
+}
+
+impl Overrides {
+    fn is_empty(&self) -> bool {
+        *self == Overrides::default()
+    }
+
+    fn of(settings: &Settings) -> Overrides {
+        Overrides {
+            format: Some(settings.format),
+            width: Some(settings.width),
+            fps: Some(settings.fps),
+            size_target_mb: Some(settings.size_target_mb),
+            audio: Some(settings.audio),
+            crop: Some(settings.crop),
+        }
+    }
+
+    /// These overrides on top of `base`.
+    fn over(&self, base: &Settings) -> Settings {
+        Settings {
+            format: self.format.unwrap_or(base.format),
+            width: self.width.unwrap_or(base.width),
+            fps: self.fps.unwrap_or(base.fps),
+            size_target_mb: self.size_target_mb.unwrap_or(base.size_target_mb),
+            audio: self.audio.unwrap_or(base.audio),
+            crop: self.crop.unwrap_or(base.crop),
+        }
+    }
+}
+
+// ---- edits ----------------------------------------------------------------------------------
+
+/// What to change on a clip; `None` leaves that part as it is.
+#[derive(Debug, Default)]
+pub struct ClipChange {
+    pub name: Option<String>,
+    pub in_point: Option<f64>,
+    pub out_point: Option<f64>,
+    pub export: Option<bool>,
+}
+
+/// A setting a `reset` can take back: off a clip (so the project's value applies again) or, on
+/// the project, back to the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Format,
+    Width,
+    Fps,
+    SizeTarget,
+    Audio,
+    Crop,
+}
+
+impl FromStr for Field {
+    type Err = Error;
+    fn from_str(text: &str) -> Result<Field> {
+        match text {
+            "format" => Ok(Field::Format),
+            "width" => Ok(Field::Width),
+            "fps" => Ok(Field::Fps),
+            "size-target" => Ok(Field::SizeTarget),
+            "audio" => Ok(Field::Audio),
+            "crop" => Ok(Field::Crop),
+            _ => Err(Error(format!(
+                "setting must be format, width, fps, size-target, audio or crop, not {text:?}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct SettingsChange {
+    pub format: Option<Format>,
+    pub width: Option<u32>,
+    pub fps: Option<u32>,
+    pub size_target_mb: Option<f64>,
+    pub audio: Option<bool>,
+    /// `Some(None)` clears the crop.
+    pub crop: Option<Option<Crop>>,
+    pub reset: Vec<Field>,
+}
+
+/// Times are kept to the millisecond.
+fn millis(seconds: f64) -> f64 {
+    (seconds * 1000.0).round() / 1000.0
+}
+
+/// `c1`, `c2`, ...: one more than the largest number in use, so an id never changes meaning
+/// while its clip or bookmark exists.
+fn next_id<'a>(prefix: char, ids: impl Iterator<Item = &'a str>) -> String {
+    let largest = ids
+        .filter_map(|id| id.strip_prefix(prefix)?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("{prefix}{}", largest + 1)
+}
+
+fn number(id: &str) -> &str {
+    &id[1..]
+}
+
+impl Project {
+    pub fn new(source: String) -> Project {
+        Project {
+            version: VERSION,
+            source,
+            settings: Settings::default(),
+            clips: vec![],
+            bookmarks: vec![],
+        }
+    }
+
+    pub fn source_path(&self, project_path: &Path) -> PathBuf {
+        project_path
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join(&self.source)
+    }
+
+    /// Adds a clip and returns its id. Nothing is checked here; `validate` does that.
+    pub fn add_clip(
+        &mut self,
+        name: Option<String>,
+        in_point: f64,
+        out_point: f64,
+        export: bool,
+    ) -> String {
+        let id = next_id('c', self.clips.iter().map(|c| c.id.as_str()));
+        let name = name.unwrap_or_else(|| format!("clip {}", number(&id)));
+        self.clips.push(Clip {
+            id: id.clone(),
+            name,
+            in_point: millis(in_point),
+            out_point: millis(out_point),
+            export,
+            settings: Overrides::default(),
+        });
+        id
+    }
+
+    fn clip_mut(&mut self, id: &str) -> Result<&mut Clip> {
+        self.clips
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or_else(|| Error(format!("no clip with id {id}")))
+    }
+
+    pub fn set_clip(&mut self, id: &str, change: ClipChange) -> Result<()> {
+        let clip = self.clip_mut(id)?;
+        if let Some(name) = change.name {
+            clip.name = name;
+        }
+        if let Some(t) = change.in_point {
+            clip.in_point = millis(t);
+        }
+        if let Some(t) = change.out_point {
+            clip.out_point = millis(t);
+        }
+        if let Some(export) = change.export {
+            clip.export = export;
+        }
+        Ok(())
+    }
+
+    pub fn remove_clip(&mut self, id: &str) -> Result<()> {
+        self.clip_mut(id)?;
+        self.clips.retain(|c| c.id != id);
+        Ok(())
+    }
+
+    pub fn add_bookmark(&mut self, name: Option<String>, at: f64) -> String {
+        let id = next_id('b', self.bookmarks.iter().map(|b| b.id.as_str()));
+        let name = name.unwrap_or_else(|| format!("bookmark {}", number(&id)));
+        self.bookmarks.push(Bookmark {
+            id: id.clone(),
+            name,
+            at: millis(at),
+        });
+        id
+    }
+
+    fn bookmark_mut(&mut self, id: &str) -> Result<&mut Bookmark> {
+        self.bookmarks
+            .iter_mut()
+            .find(|b| b.id == id)
+            .ok_or_else(|| Error(format!("no bookmark with id {id}")))
+    }
+
+    pub fn set_bookmark(&mut self, id: &str, name: Option<String>, at: Option<f64>) -> Result<()> {
+        let bookmark = self.bookmark_mut(id)?;
+        if let Some(name) = name {
+            bookmark.name = name;
+        }
+        if let Some(at) = at {
+            bookmark.at = millis(at);
+        }
+        Ok(())
+    }
+
+    pub fn remove_bookmark(&mut self, id: &str) -> Result<()> {
+        self.bookmark_mut(id)?;
+        self.bookmarks.retain(|b| b.id != id);
+        Ok(())
+    }
+
+    /// Changes the project's export settings, or clip `clip`'s own overrides of them.
+    pub fn set_settings(&mut self, clip: Option<&str>, change: SettingsChange) -> Result<()> {
+        // The project's settings are edited as overrides in which everything is set, so one
+        // piece of code serves both; a reset leaves a gap that the defaults fill.
+        let mut o = match clip {
+            Some(id) => self.clip_mut(id)?.settings.clone(),
+            None => Overrides::of(&self.settings),
+        };
+        for field in &change.reset {
+            match field {
+                Field::Format => o.format = None,
+                Field::Width => o.width = None,
+                Field::Fps => o.fps = None,
+                Field::SizeTarget => o.size_target_mb = None,
+                Field::Audio => o.audio = None,
+                Field::Crop => o.crop = None,
+            }
+        }
+        o.format = change.format.or(o.format);
+        o.width = change.width.or(o.width);
+        o.fps = change.fps.or(o.fps);
+        o.size_target_mb = change.size_target_mb.or(o.size_target_mb);
+        o.audio = change.audio.or(o.audio);
+        o.crop = change.crop.or(o.crop);
+        match clip {
+            Some(id) => self.clip_mut(id)?.settings = o,
+            None => self.settings = o.over(&Settings::default()),
+        }
+        Ok(())
+    }
+
+    // ---- validation -------------------------------------------------------------------------
+
+    /// Checks every rule against a source `length` seconds long.
+    pub fn validate(&self, length: f64) -> Result<()> {
+        if self.version != VERSION {
+            return Err(Error(format!(
+                "version must be {VERSION}, not {}",
+                self.version
+            )));
+        }
+        if self.source.trim().is_empty() {
+            return Err(broke("source is empty".into(), "the source must be named"));
+        }
+        check_settings("project settings", &Overrides::of(&self.settings))?;
+        let mut seen = std::collections::HashSet::new();
+        for clip in &self.clips {
+            let who = format!("clip {}", clip.id);
+            if !seen.insert(&clip.id) {
+                return Err(broke(format!("{who} appears more than once"), RULE_ID));
+            }
+            if clip.name.trim().is_empty() {
+                return Err(broke(format!("{who} has no name"), RULE_NAME));
+            }
+            let (i, o) = (clip.in_point, clip.out_point);
+            if !(i.is_finite() && o.is_finite() && i >= 0.0 && i < o && o <= length + EPSILON) {
+                return Err(broke(
+                    format!("{who} runs from {i} s to {o} s but the source is {length} s long"),
+                    RULE_CLIP_RANGE,
+                ));
+            }
+            if o - i < MIN_CLIP_SECONDS - EPSILON {
+                return Err(broke(
+                    format!("{who} is only {} s long", millis(o - i)),
+                    RULE_CLIP_LENGTH,
+                ));
+            }
+            check_settings(&who, &clip.settings)?;
+        }
+        for bookmark in &self.bookmarks {
+            let who = format!("bookmark {}", bookmark.id);
+            if !seen.insert(&bookmark.id) {
+                return Err(broke(format!("{who} appears more than once"), RULE_ID));
+            }
+            if bookmark.name.trim().is_empty() {
+                return Err(broke(format!("{who} has no name"), RULE_NAME));
+            }
+            let at = bookmark.at;
+            if !(at.is_finite() && at >= 0.0 && at <= length + EPSILON) {
+                return Err(broke(
+                    format!("{who} is at {at} s but the source is {length} s long"),
+                    RULE_BOOKMARK,
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_settings(who: &str, s: &Overrides) -> Result<()> {
+    if s.width == Some(0) {
+        return Err(broke(format!("{who}: width is 0"), RULE_WIDTH));
+    }
+    if s.fps == Some(0) {
+        return Err(broke(format!("{who}: fps is 0"), RULE_FPS));
+    }
+    if let Some(mb) = s.size_target_mb
+        && !(mb.is_finite() && mb > 0.0)
+    {
+        return Err(broke(format!("{who}: size target is {mb} MB"), RULE_SIZE));
+    }
+    if let Some(Some(c)) = s.crop {
+        let inside = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
+        let fits = inside(c.x) && inside(c.y) && inside(c.w) && inside(c.h);
+        if !(fits
+            && c.w > 0.0
+            && c.h > 0.0
+            && c.x + c.w <= 1.0 + EPSILON
+            && c.y + c.h <= 1.0 + EPSILON)
+        {
+            return Err(broke(
+                format!(
+                    "{who}: crop {},{},{},{} is not inside the picture",
+                    c.x, c.y, c.w, c.h
+                ),
+                RULE_CROP,
+            ));
+        }
+    }
+    Ok(())
+}
+
+// ---- files ----------------------------------------------------------------------------------
+
+/// A project on disk together with the facts of its source.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub path: PathBuf,
+    pub project: Project,
+    pub facts: SourceFacts,
+}
+
+/// The project file for `arg`, which is either the source video or the project file itself.
+pub fn project_path(arg: &Path) -> PathBuf {
+    if arg.to_string_lossy().ends_with(FILE_SUFFIX) {
+        return arg.to_path_buf();
+    }
+    let mut path = arg.as_os_str().to_owned();
+    path.push(FILE_SUFFIX);
+    PathBuf::from(path)
+}
+
+/// Creates the project file beside `source`. Never replaces an existing one.
+pub fn create(source: &Path) -> Result<Loaded> {
+    let facts = probe(source)?;
+    let name = source.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        Error(format!(
+            "source file name is not text: {}",
+            source.display()
+        ))
+    })?;
+    let path = project_path(source);
+    if path.exists() {
+        return Err(Error(format!(
+            "{} already exists; LoopCut will not replace it",
+            path.display()
+        )));
+    }
+    let project = Project::new(name.to_string());
+    project.validate(facts.length)?;
+    save(&path, &project)?;
+    Ok(Loaded {
+        path,
+        project,
+        facts,
+    })
+}
+
+/// Reads and checks the project for `arg` and probes its source.
+pub fn open(arg: &Path) -> Result<Loaded> {
+    let path = project_path(arg);
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Error(format!(
+                "no project at {}; create one with: loopcut init {}",
+                path.display(),
+                arg.display()
+            ))
+        } else {
+            Error(format!("cannot read {}: {e}", path.display()))
+        }
+    })?;
+    #[derive(Deserialize)]
+    struct Peek {
+        version: u64,
+    }
+    let invalid = |why: String| {
+        Error(format!(
+            "{} is not a valid LoopCut project: {why}",
+            path.display()
+        ))
+    };
+    let peek: Peek = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+    if peek.version > u64::from(VERSION) {
+        return Err(Error(format!(
+            "{} is version {}, newer than the version {VERSION} this LoopCut knows; it was not read or changed",
+            path.display(),
+            peek.version
+        )));
+    }
+    let project: Project = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+    let facts = probe(&project.source_path(&path))?;
+    project
+        .validate(facts.length)
+        .map_err(|Error(why)| invalid(why))?;
+    Ok(Loaded {
+        path,
+        project,
+        facts,
+    })
+}
+
+/// Opens the project for `arg`, applies `edit` to it, checks every rule and saves it. If `edit`
+/// or a rule refuses, the file on disk is not touched.
+pub fn update<T>(arg: &Path, edit: impl FnOnce(&mut Project) -> Result<T>) -> Result<(Loaded, T)> {
+    let mut loaded = open(arg)?;
+    let result = edit(&mut loaded.project)?;
+    loaded.project.validate(loaded.facts.length)?;
+    save(&loaded.path, &loaded.project)?;
+    Ok((loaded, result))
+}
+
+/// Writes to a temporary file beside `path` and renames it into place, so a reader sees the old
+/// project or the new one, never half of one.
+fn save(path: &Path, project: &Project) -> Result<()> {
+    let mut text = serde_json::to_string_pretty(project)
+        .map_err(|e| Error(format!("cannot write project: {e}")))?;
+    text.push('\n');
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temp, path)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        Error(format!("cannot write {}: {e}", path.display()))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LENGTH: f64 = 10.0;
+
+    fn project() -> Project {
+        Project::new("demo.mp4".into())
+    }
+
+    /// Runs the edit then every rule, as `update` does.
+    fn edited(edit: impl FnOnce(&mut Project) -> Result<()>) -> Result<Project> {
+        let mut p = project();
+        edit(&mut p)?;
+        p.validate(LENGTH)?;
+        Ok(p)
+    }
+
+    fn refused(result: Result<Project>, rule: &str) {
+        let Error(why) = result.expect_err("should be refused");
+        assert!(why.contains(rule), "{why:?} does not name {rule:?}");
+    }
+
+    #[test]
+    fn a_new_project_has_the_default_export_settings() {
+        let p = project();
+        assert_eq!(p.version, 1);
+        assert_eq!(
+            p.settings,
+            Settings {
+                format: Format::Gif,
+                width: 480,
+                fps: 15,
+                size_target_mb: 10.0,
+                audio: false,
+                crop: None
+            }
+        );
+        p.validate(LENGTH).unwrap();
+    }
+
+    #[test]
+    fn clip_range_rule() {
+        for (i, o) in [
+            (-1.0, 2.0),
+            (2.0, 2.0),
+            (3.0, 2.0),
+            (1.0, 10.5),
+            (f64::NAN, 2.0),
+        ] {
+            refused(
+                edited(|p| {
+                    p.add_clip(None, i, o, true);
+                    Ok(())
+                }),
+                RULE_CLIP_RANGE,
+            );
+        }
+        edited(|p| {
+            p.add_clip(None, 0.0, LENGTH, true);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_clip_is_at_least_a_tenth_of_a_second() {
+        refused(
+            edited(|p| {
+                p.add_clip(None, 1.0, 1.09, true);
+                Ok(())
+            }),
+            RULE_CLIP_LENGTH,
+        );
+        edited(|p| {
+            p.add_clip(None, 1.0, 1.1, true);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_bookmark_lies_within_the_source() {
+        for at in [-0.001, 10.001, f64::INFINITY] {
+            refused(
+                edited(|p| {
+                    p.add_bookmark(None, at);
+                    Ok(())
+                }),
+                RULE_BOOKMARK,
+            );
+        }
+        edited(|p| {
+            p.add_bookmark(None, 0.0);
+            p.add_bookmark(None, LENGTH);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn crop_lies_within_the_picture_and_is_not_empty() {
+        let crop = |x, y, w, h| SettingsChange {
+            crop: Some(Some(Crop { x, y, w, h })),
+            ..Default::default()
+        };
+        for (x, y, w, h) in [
+            (0.0, 0.0, 0.0, 1.0),
+            (0.0, 0.0, 1.0, 0.0),
+            (0.5, 0.0, 0.6, 1.0),
+            (0.0, 0.5, 1.0, 0.6),
+            (-0.1, 0.0, 0.5, 0.5),
+            (0.0, 0.0, 1.2, 1.0),
+        ] {
+            refused(
+                edited(|p| p.set_settings(None, crop(x, y, w, h))),
+                RULE_CROP,
+            );
+        }
+        edited(|p| p.set_settings(None, crop(0.0, 0.0, 1.0, 1.0))).unwrap();
+        edited(|p| p.set_settings(None, crop(0.1, 0.2, 0.8, 0.4))).unwrap();
+    }
+
+    #[test]
+    fn width_fps_and_size_target_are_positive() {
+        refused(
+            edited(|p| {
+                p.set_settings(
+                    None,
+                    SettingsChange {
+                        width: Some(0),
+                        ..Default::default()
+                    },
+                )
+            }),
+            RULE_WIDTH,
+        );
+        refused(
+            edited(|p| {
+                p.set_settings(
+                    None,
+                    SettingsChange {
+                        fps: Some(0),
+                        ..Default::default()
+                    },
+                )
+            }),
+            RULE_FPS,
+        );
+        for mb in [0.0, -1.0, f64::NAN] {
+            refused(
+                edited(|p| {
+                    p.set_settings(
+                        None,
+                        SettingsChange {
+                            size_target_mb: Some(mb),
+                            ..Default::default()
+                        },
+                    )
+                }),
+                RULE_SIZE,
+            );
+        }
+    }
+
+    #[test]
+    fn names_are_not_empty_but_need_not_be_unique() {
+        refused(
+            edited(|p| {
+                p.add_clip(Some("  ".into()), 1.0, 2.0, true);
+                Ok(())
+            }),
+            RULE_NAME,
+        );
+        refused(
+            edited(|p| {
+                p.add_bookmark(Some(String::new()), 1.0);
+                Ok(())
+            }),
+            RULE_NAME,
+        );
+        edited(|p| {
+            p.add_clip(Some("same".into()), 1.0, 3.0, true);
+            p.add_clip(Some("same".into()), 2.0, 4.0, true); // overlapping too
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn ids_must_be_unique() {
+        let mut p = project();
+        p.add_clip(None, 1.0, 2.0, true);
+        p.add_clip(None, 3.0, 4.0, true);
+        p.clips[1].id = "c1".into();
+        refused(p.validate(LENGTH).map(|()| p), RULE_ID);
+    }
+
+    #[test]
+    fn a_clip_override_is_checked_like_the_project_setting() {
+        refused(
+            edited(|p| {
+                let id = p.add_clip(None, 1.0, 2.0, true);
+                p.set_settings(
+                    Some(&id),
+                    SettingsChange {
+                        width: Some(0),
+                        ..Default::default()
+                    },
+                )
+            }),
+            RULE_WIDTH,
+        );
+    }
+
+    #[test]
+    fn ids_are_one_more_than_the_largest_in_use_and_never_move_to_another_clip() {
+        let mut p = project();
+        let ids: Vec<_> = (0..3)
+            .map(|i| p.add_clip(None, f64::from(i), f64::from(i) + 1.0, true))
+            .collect();
+        assert_eq!(ids, ["c1", "c2", "c3"]);
+        p.remove_clip("c2").unwrap();
+        assert_eq!(p.add_clip(None, 0.0, 1.0, true), "c4");
+        assert_eq!(
+            p.add_bookmark(None, 1.0),
+            "b1",
+            "bookmarks count separately"
+        );
+    }
+
+    #[test]
+    fn edits_change_what_they_name_and_nothing_else() {
+        let mut p = project();
+        let id = p.add_clip(Some("a".into()), 1.0, 2.0, true);
+        p.set_clip(
+            &id,
+            ClipChange {
+                out_point: Some(2.0004),
+                export: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let clip = &p.clips[0];
+        assert_eq!(
+            (
+                clip.name.as_str(),
+                clip.in_point,
+                clip.out_point,
+                clip.export
+            ),
+            ("a", 1.0, 2.0, false)
+        );
+        assert!(p.set_clip("c9", ClipChange::default()).is_err());
+        assert!(p.remove_clip("c9").is_err());
+        assert!(p.set_bookmark("b9", None, None).is_err());
+        assert!(p.remove_bookmark("b9").is_err());
+    }
+
+    #[test]
+    fn project_settings_reset_to_the_defaults_and_clip_settings_to_the_project() {
+        let mut p = project();
+        p.set_settings(
+            None,
+            SettingsChange {
+                width: Some(100),
+                format: Some(Format::Mp4),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        p.set_settings(
+            None,
+            SettingsChange {
+                reset: vec![Field::Width],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!((p.settings.width, p.settings.format), (480, Format::Mp4));
+
+        let id = p.add_clip(None, 1.0, 2.0, true);
+        let crop = Crop {
+            x: 0.0,
+            y: 0.0,
+            w: 0.5,
+            h: 0.5,
+        };
+        p.set_settings(
+            Some(&id),
+            SettingsChange {
+                width: Some(50),
+                crop: Some(Some(crop)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(p.clips[0].settings.crop, Some(Some(crop)));
+        p.set_settings(
+            Some(&id),
+            SettingsChange {
+                reset: vec![Field::Width, Field::Crop],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(p.clips[0].settings.is_empty());
+    }
+
+    #[test]
+    fn a_clip_crop_of_null_means_no_crop_and_survives_the_file() {
+        let json =
+            r#"{"id":"c1","name":"x","in":1.0,"out":2.0,"export":true,"settings":{"crop":null}}"#;
+        let clip: Clip = serde_json::from_str(json).unwrap();
+        assert_eq!(clip.settings.crop, Some(None));
+        assert_eq!(serde_json::to_string(&clip).unwrap(), json);
+    }
+
+    #[test]
+    fn project_paths_come_from_the_source_or_the_project() {
+        assert_eq!(
+            project_path(Path::new("a/demo.mp4")),
+            PathBuf::from("a/demo.mp4.loopcut.json")
+        );
+        assert_eq!(
+            project_path(Path::new("a/demo.mp4.loopcut.json")),
+            PathBuf::from("a/demo.mp4.loopcut.json")
+        );
+        assert_eq!(
+            project().source_path(Path::new("a/demo.mp4.loopcut.json")),
+            PathBuf::from("a/demo.mp4")
+        );
+    }
+}
