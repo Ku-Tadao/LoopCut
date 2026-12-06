@@ -67,6 +67,8 @@ loopcut --version
 loopcut --help
 ```
 
+In the window, open a video with the button, by dropping it on the window, or by naming it on the command line. Space plays and pauses, a click or drag on empty timeline space seeks, `,` and `.` step a frame, the wheel zooms at the cursor and shift+wheel pans. The window follows the Project file: an edit made by the command line or an Agent shows within a second. The Projects you opened lately are remembered (newest first, at most 20) in `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`), or in the folder named by `LOOPCUT_DATA_DIR`.
+
 The command line edits the Project file (`demo.mp4.loopcut.json`, beside the Source). Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
 
 Width and fps are whole numbers (so 29.97 fps cannot be set). A Source must have moving picture: a still image, or audio with cover art, is refused.

@@ -120,6 +120,7 @@
     flex-direction: column;
     height: 100%;
     position: relative;
+    overflow: hidden;
   }
   header {
     display: flex;
@@ -151,6 +152,7 @@
     flex: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
   footer {

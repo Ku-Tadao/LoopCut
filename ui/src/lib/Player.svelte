@@ -34,18 +34,19 @@
 
 <style>
   .stage {
-    display: grid;
-    place-items: center;
+    position: relative;
     min-height: 0;
     min-width: 0;
+    overflow: hidden;
     background: #000;
   }
   video {
-    max-width: 100%;
-    max-height: 100%;
-    /* Fill the height of the window; a vertical recording is narrow, a wide one fills the width. */
-    height: 100%;
+    /* Fill the stage whatever the picture's shape; object-fit keeps it whole. A tall vertical
+       recording must not grow the stage, so the video does not take part in its sizing. */
+    position: absolute;
+    inset: 0;
     width: 100%;
+    height: 100%;
     object-fit: contain;
     cursor: pointer;
   }
