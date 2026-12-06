@@ -2,6 +2,7 @@ pub mod export;
 pub mod ffmpeg;
 pub mod media;
 pub mod project;
+pub mod recents;
 
 /// A reason something was refused or failed, written to be shown to a user as one line.
 #[derive(Debug, Clone, PartialEq)]

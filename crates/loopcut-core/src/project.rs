@@ -6,7 +6,7 @@ use crate::{Error, Result};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -275,11 +275,25 @@ impl Project {
         }
     }
 
+    /// Where the source is, with `.` and `..` folded away so that the same file always has the
+    /// same path (the window's file access is granted by path). Done by reading the path, not
+    /// the disk: `canonicalize` would add a `\?\` prefix on Windows.
     pub fn source_path(&self, project_path: &Path) -> PathBuf {
-        project_path
+        let joined = project_path
             .parent()
             .unwrap_or(Path::new(""))
-            .join(&self.source)
+            .join(&self.source);
+        let mut path = PathBuf::new();
+        for part in joined.components() {
+            match part {
+                Component::CurDir => {}
+                Component::ParentDir if matches!(path.components().next_back(), Some(Component::Normal(_))) => {
+                    path.pop();
+                }
+                _ => path.push(part),
+            }
+        }
+        path
     }
 
     /// Adds a clip and returns its id. Nothing is checked here; `validate` does that.
@@ -553,10 +567,45 @@ pub fn create(arg: &Path) -> Result<Loaded> {
     })
 }
 
+/// What opening a source in the window does: the project if there is one, else a new one.
+pub fn open_or_create(arg: &Path) -> Result<Loaded> {
+    if project_path(arg).exists() {
+        open(arg)
+    } else {
+        create(arg)
+    }
+}
+
 /// Reads and checks the project for `arg` and probes its source.
 pub fn open(arg: &Path) -> Result<Loaded> {
     let path = project_path(arg);
-    let text = std::fs::read_to_string(&path).map_err(|e| {
+    let project = read(&path, arg)?;
+    let facts = probe(&project.source_path(&path))?;
+    checked(path, project, facts)
+}
+
+/// Reads the project file again after something changed it. The source is probed again only if
+/// the file now names another one, so a change shows at once.
+pub fn reload(previous: &Loaded) -> Result<Loaded> {
+    let project = read(&previous.path, &previous.path)?;
+    let facts = if project.source == previous.project.source {
+        previous.facts.clone()
+    } else {
+        probe(&project.source_path(&previous.path))?
+    };
+    checked(previous.path.clone(), project, facts)
+}
+
+fn invalid(path: &Path, why: String) -> Error {
+    Error(format!(
+        "{} is not a valid LoopCut project: {why}",
+        path.display()
+    ))
+}
+
+/// Reads the project file at `path`; `arg` is what the user named, for the message if it is missing.
+fn read(path: &Path, arg: &Path) -> Result<Project> {
+    let text = std::fs::read_to_string(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             Error(format!(
                 "no project at {}; create one with: loopcut init {}",
@@ -571,13 +620,7 @@ pub fn open(arg: &Path) -> Result<Loaded> {
     struct Peek {
         version: u64,
     }
-    let invalid = |why: String| {
-        Error(format!(
-            "{} is not a valid LoopCut project: {why}",
-            path.display()
-        ))
-    };
-    let peek: Peek = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+    let peek: Peek = serde_json::from_str(&text).map_err(|e| invalid(path, e.to_string()))?;
     if peek.version > u64::from(VERSION) {
         return Err(Error(format!(
             "{} is version {}, newer than the version {VERSION} this LoopCut knows; it was not read or changed",
@@ -585,11 +628,13 @@ pub fn open(arg: &Path) -> Result<Loaded> {
             peek.version
         )));
     }
-    let project: Project = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
-    let facts = probe(&project.source_path(&path))?;
+    serde_json::from_str(&text).map_err(|e| invalid(path, e.to_string()))
+}
+
+fn checked(path: PathBuf, project: Project, facts: SourceFacts) -> Result<Loaded> {
     project
         .validate(facts.length)
-        .map_err(|Error(why)| invalid(why))?;
+        .map_err(|Error(why)| invalid(&path, why))?;
     Ok(Loaded {
         path,
         project,
@@ -1013,5 +1058,14 @@ mod tests {
             project().source_path(Path::new("a/demo.mp4.loopcut.json")),
             PathBuf::from("a/demo.mp4")
         );
+    }
+
+    #[test]
+    fn the_source_path_has_no_dots_in_it() {
+        let file = Path::new("a/sub/demo.mp4.loopcut.json");
+        let at = |source: &str| Project::new(source.to_string()).source_path(file);
+        assert_eq!(at("../b.mp4"), PathBuf::from("a/b.mp4"));
+        assert_eq!(at("./x/../b.mp4"), PathBuf::from("a/sub/b.mp4"));
+        assert_eq!(at("../../../b.mp4"), PathBuf::from("../b.mp4"));
     }
 }

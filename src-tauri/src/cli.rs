@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[derive(Parser)]
 #[command(bin_name = "loopcut", version, about)]
 pub struct Cli {
-    /// A video or project to open in the window (not yet implemented: opens an empty window).
+    /// A video or project to open in the window.
     pub path: Option<PathBuf>,
 
     #[command(subcommand)]

@@ -3,8 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cli;
+mod gui;
+mod watch;
 
 fn main() {
+    let mut start = None;
     // Any argument means the command line: parse before Tauri exists so `--help`, `--version`
     // and bad arguments print and exit without opening a window.
     if std::env::args_os().len() > 1 {
@@ -13,10 +16,9 @@ fn main() {
         if let Some(command) = cli.command {
             std::process::exit(cli::run(command, cli.json));
         }
+        start = cli.path;
     }
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running LoopCut");
+    gui::run(start);
 }
 
 #[cfg(windows)]
