@@ -29,9 +29,11 @@ pub fn watch(
     let folder = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut watching = new_debouncer(SETTLE, move |result: DebounceEventResult| {
         let ours = match result {
-            Ok(DebouncedEventBatch::Events(events)) => events
-                .iter()
-                .any(|e| e.path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&name))),
+            Ok(DebouncedEventBatch::Events(events)) => events.iter().any(|e| {
+                e.path
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&name))
+            }),
             // Events were missed, so anything may have changed.
             Ok(_) => true,
             Err(_) => false,
@@ -69,15 +71,26 @@ mod tests {
 
     impl Watched {
         fn new(label: &str) -> Watched {
-            let folder = std::env::temp_dir().join(format!("loopcut-watch-{}-{label}", std::process::id()));
+            let folder =
+                std::env::temp_dir().join(format!("loopcut-watch-{}-{label}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).unwrap();
             let source = folder.join("demo.mp4");
-            let out = std::process::Command::new(find_tool("ffmpeg").expect("run `node scripts/fetch-ffmpeg.mjs`"))
-                .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=2"])
-                .arg(&source)
-                .output()
-                .unwrap();
+            let out = std::process::Command::new(
+                find_tool("ffmpeg").expect("run `node scripts/fetch-ffmpeg.mjs`"),
+            )
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x120:rate=30:duration=2",
+            ])
+            .arg(&source)
+            .output()
+            .unwrap();
             assert!(out.status.success());
             let loaded = project::create(&source).unwrap();
             let (send, reports) = channel();
@@ -85,7 +98,12 @@ mod tests {
                 let _ = send.send(r);
             })
             .unwrap();
-            Watched { folder, source, reports, _watching }
+            Watched {
+                folder,
+                source,
+                reports,
+                _watching,
+            }
         }
 
         /// The first report within a second of now that satisfies `wanted`.
@@ -113,15 +131,25 @@ mod tests {
         let w = Watched::new("edit");
         project::update(&w.source, |p| Ok(p.add_clip(None, 0.5, 1.5, true))).unwrap();
         let report = w.report_where(|r| r.as_ref().is_ok_and(|l| l.project.clips.len() == 1));
-        assert!(report.is_some(), "no report of the new clip within a second");
+        assert!(
+            report.is_some(),
+            "no report of the new clip within a second"
+        );
     }
 
     #[test]
     fn a_project_broken_by_hand_is_reported_as_a_message() {
         let w = Watched::new("broken");
         std::fs::write(project::project_path(&w.source), "{ not json").unwrap();
-        let report = w.report_where(|r| r.is_err()).expect("no report within a second");
-        assert!(report.unwrap_err().to_string().contains("not a valid LoopCut project"));
+        let report = w
+            .report_where(|r| r.is_err())
+            .expect("no report within a second");
+        assert!(
+            report
+                .unwrap_err()
+                .to_string()
+                .contains("not a valid LoopCut project")
+        );
     }
 
     #[test]

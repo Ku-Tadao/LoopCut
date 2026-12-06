@@ -1,13 +1,13 @@
 //! The command line: parses arguments, calls the core, prints the result. It holds no edit or
-//! validation logic. Later tickets add `export`, `recents` and `mcp` here.
+//! validation logic.
 
 use clap::{Args, Parser, Subcommand};
 use loopcut_core::export::{self, Progress};
 use loopcut_core::project::{
     self, ClipChange, Crop, Field, Format, Loaded, Overrides, SettingsChange,
 };
-use loopcut_core::{Error, Result, media};
-use serde_json::{Value, json};
+use loopcut_core::{Error, Result, media, recents};
+use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +49,10 @@ pub enum Command {
     /// Export every clip whose export is on, or one clip, as files. Ctrl-C cancels and removes
     /// the unfinished file.
     Export(ExportArgs),
+    /// Print the projects opened lately, most recent first, one path per line.
+    Recents,
+    /// Run the MCP server on stdin and stdout, for an agent in Claude Desktop or Claude Code.
+    Mcp,
 }
 
 #[derive(Subcommand)]
@@ -139,9 +143,17 @@ pub struct SetSettings {
     /// Frames per second, a whole number.
     #[arg(long, allow_negative_numbers = true)]
     fps: Option<i64>,
-    /// Size target in MB (1 MB = 1,000,000 bytes).
-    #[arg(long, value_name = "MB", allow_negative_numbers = true)]
+    /// Size target in MB (1 MB = 1,000,000 bytes): exports are made to fit under it.
+    #[arg(
+        long,
+        value_name = "MB",
+        allow_negative_numbers = true,
+        conflicts_with = "no_size_target"
+    )]
     size_target: Option<f64>,
+    /// No size target: exports are not limited in size.
+    #[arg(long)]
+    no_size_target: bool,
     /// Keep sound (WebM and MP4 only).
     #[arg(long, conflicts_with = "no_audio")]
     audio: bool,
@@ -176,6 +188,17 @@ pub struct ExportArgs {
     /// Frames per second, a whole number (never above the source's).
     #[arg(long)]
     fps: Option<u32>,
+    /// Size target in MB (1 MB = 1,000,000 bytes): the file is made to fit under it.
+    #[arg(
+        long,
+        value_name = "MB",
+        allow_negative_numbers = true,
+        conflicts_with = "no_size_target"
+    )]
+    size_target: Option<f64>,
+    /// No size target: the file is not limited in size.
+    #[arg(long)]
+    no_size_target: bool,
     /// Keep sound (WebM and MP4 only).
     #[arg(long, conflicts_with = "no_audio")]
     audio: bool,
@@ -259,6 +282,18 @@ pub fn run(command: Command, json: bool) -> i32 {
 
 fn execute(command: Command, json: bool) -> Result<()> {
     match command {
+        Command::Recents => {
+            let projects = recents::default_file()
+                .map(|file| recents::list(&file))
+                .unwrap_or_default();
+            if json {
+                println!("{}", json!({ "projects": projects }));
+            }
+            for project in projects.iter().filter(|_| !json) {
+                println!("{}", project.display());
+            }
+        }
+        Command::Mcp => crate::mcp::serve()?,
         Command::Init { source } => {
             let loaded = project::create(&source)?;
             print(
@@ -275,6 +310,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
         Command::Info { path } => {
             let source = if path.to_string_lossy().ends_with(project::FILE_SUFFIX) {
                 let loaded = project::open(&path)?;
+                remember(&loaded);
                 loaded.project.source_path(&loaded.path)
             } else {
                 path
@@ -322,11 +358,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 out_point,
                 export: switch(export, no_export),
             };
-            if change.name.is_none()
-                && in_point.is_none()
-                && out_point.is_none()
-                && change.export.is_none()
-            {
+            if change.is_empty() {
                 return Err(nothing_to_change(
                     "--in, --out, --name, --export or --no-export",
                 ));
@@ -372,21 +404,14 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 format: s.format,
                 width: s.width,
                 fps: s.fps,
-                size_target_mb: s.size_target,
+                size_target_mb: s.size_target.map(Some).or(s.no_size_target.then_some(None)),
                 audio: switch(s.audio, s.no_audio),
                 crop: s.crop.map(Some).or(s.no_crop.then_some(None)),
                 reset: s.reset,
             };
-            if change.format.is_none()
-                && change.width.is_none()
-                && change.fps.is_none()
-                && change.size_target_mb.is_none()
-                && change.audio.is_none()
-                && change.crop.is_none()
-                && change.reset.is_empty()
-            {
+            if change.is_empty() {
                 return Err(nothing_to_change(
-                    "--format, --width, --fps, --size-target, --audio, --no-audio, --crop, --no-crop or --reset",
+                    "--format, --width, --fps, --size-target, --no-size-target, --audio, --no-audio, --crop, --no-crop or --reset",
                 ));
             }
             let (loaded, ()) =
@@ -398,18 +423,21 @@ fn execute(command: Command, json: bool) -> Result<()> {
         }
         Command::Export(a) => {
             let loaded = project::open(&a.path)?;
+            remember(&loaded);
             let overrides = Overrides {
                 format: a.format,
                 width: a.width,
                 fps: a.fps,
+                size_target_mb: a.size_target.map(Some).or(a.no_size_target.then_some(None)),
                 audio: switch(a.audio, a.no_audio),
                 crop: a.crop.map(Some).or(a.no_crop.then_some(None)),
-                ..Overrides::default()
             };
             let cancel = Arc::new(AtomicBool::new(false));
             let on_ctrl_c = Arc::clone(&cancel);
             // If no handler can be set, Ctrl-C ends the process as usual.
             let _ = ctrlc::set_handler(move || on_ctrl_c.store(true, Ordering::Relaxed));
+            // The attempt of the clip being exported that was last announced.
+            let mut tried = 1;
             let result = export::export(
                 &loaded,
                 a.clip.as_deref(),
@@ -422,12 +450,22 @@ fn execute(command: Command, json: bool) -> Result<()> {
                     }
                     match progress {
                         Progress::Started { clip, index, total } => {
+                            tried = 1;
                             println!(
                                 "[{index}/{total}] exporting clip {} {:?}",
                                 clip.id, clip.name
                             );
                         }
-                        Progress::Finished { file, .. } => println!("  wrote {}", file.display()),
+                        Progress::Encoding {
+                            attempt, encode, ..
+                        } if attempt > tried => {
+                            tried = attempt;
+                            println!("  over the size target; attempt {attempt}: {encode}");
+                        }
+                        Progress::Finished { file, .. } => {
+                            let size = std::fs::metadata(file).map_or(0, |m| m.len());
+                            println!("  wrote {} ({} MB)", file.display(), megabytes(size));
+                        }
                         Progress::Encoding { .. } => {}
                     }
                 },
@@ -448,19 +486,31 @@ fn execute(command: Command, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn nothing_to_change(options: &str) -> Error {
+/// Puts a project on the recents list. The list is only a convenience, so a failure to write it
+/// never fails what the user asked for.
+pub(crate) fn remember(loaded: &Loaded) {
+    if let Some(file) = recents::default_file() {
+        let path = std::path::absolute(&loaded.path).unwrap_or_else(|_| loaded.path.clone());
+        let _ = recents::add(&file, &path);
+    }
+}
+
+/// A size in bytes as MB (1 MB = 1,000,000 bytes), without trailing zeros: `0.3`, `12.5`.
+fn megabytes(bytes: u64) -> String {
+    let text = format!("{:.3}", bytes as f64 / 1e6);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+pub(crate) fn nothing_to_change(options: &str) -> Error {
     Error(format!("nothing to change: give at least one of {options}"))
 }
 
-/// One line for a success without `--json`, or the project and its source facts with it.
+/// One line for a success without `--json`, or the project and its source facts with it. Every
+/// command that edits or shows a project reports through here, so it is remembered here.
 fn print(json: bool, loaded: &Loaded, id: Option<&str>, line: String) {
+    remember(loaded);
     if json {
-        let mut report: Value =
-            json!({ "path": loaded.path, "project": loaded.project, "facts": loaded.facts });
-        if let Some(id) = id {
-            report["id"] = id.into();
-        }
-        println!("{report}");
+        println!("{}", loaded.report(id));
     } else {
         println!("{line}");
     }
@@ -516,12 +566,14 @@ fn settings_line(s: &project::Settings) -> String {
     let crop = s.crop.map_or("no crop".to_string(), |c| {
         format!("crop {},{},{},{}", c.x, c.y, c.w, c.h)
     });
+    let size = s.size_target_mb.map_or("no size target".to_string(), |mb| {
+        format!("size target {mb} MB")
+    });
     format!(
-        "{}, width {}, {} fps, size target {} MB, {}, {crop}",
+        "{}, width {}, {} fps, {size}, {}, {crop}",
         s.format,
         s.width,
         s.fps,
-        s.size_target_mb,
         if s.audio { "sound on" } else { "sound off" }
     )
 }

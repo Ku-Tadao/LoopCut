@@ -2,6 +2,7 @@
 //! the project file changes. It holds no project state and no edit logic.
 
 use crate::edit;
+use crate::preview;
 use crate::watch::{self, Watching};
 use loopcut_core::media::SourceFacts;
 use loopcut_core::project::{self, Loaded, Project};
@@ -9,7 +10,7 @@ use loopcut_core::recents;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 /// A project as the window sees it.
 #[derive(Clone, Serialize)]
@@ -53,7 +54,7 @@ fn start_path(start: State<StartPath>) -> Option<PathBuf> {
 }
 
 /// Lets the webview play `source`. It may only play files granted at run time, never a whole folder.
-fn grant(app: &AppHandle, source: &Path) -> Result<(), String> {
+pub(crate) fn grant(app: &AppHandle, source: &Path) -> Result<(), String> {
     app.asset_protocol_scope().allow_file(source).map_err(|e| e.to_string())
 }
 
@@ -93,13 +94,17 @@ fn open_source(
 }
 
 pub fn run(start: Option<PathBuf>) {
+    preview::clean_stale();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(StartPath(start))
         .manage(Watcher(Mutex::new(None)))
+        .manage(preview::Current::default())
         .invoke_handler(tauri::generate_handler![
             start_path,
             open_source,
+            preview::make_preview,
+            preview::discard_preview,
             edit::add_clip,
             edit::set_clip,
             edit::remove_clip,
@@ -108,6 +113,11 @@ pub fn run(start: Option<PathBuf>) {
             edit::remove_bookmark,
             edit::restore,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running LoopCut");
+        .build(tauri::generate_context!())
+        .expect("error while building LoopCut")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<preview::Current>().discard_and_wait();
+            }
+        });
 }
