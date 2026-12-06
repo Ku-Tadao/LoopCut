@@ -8,37 +8,43 @@ import { app } from './state.svelte'
 export const preview = $state({
   /** Address of the copy being played, once there is one. */
   url: null as string | null,
-  /** A copy is being made. */
-  preparing: false,
+  /** The source a copy is being made for. */
+  preparingFor: null as string | null,
 })
 
 /** The source a copy was asked for, so that a source gets one try. */
 let askedFor: string | null = null
 
+/** Counts the sources opened, so that an answer for an earlier one is told apart. */
+let generation = 0
+
 /** The picture cannot be shown: make a preview copy, or say so if that has been tried already. */
 export async function cannotPlay() {
   const sourcePath = app.opened?.sourcePath
-  if (!sourcePath || preview.preparing) return
+  if (!sourcePath || preview.preparingFor === sourcePath) return
   if (askedFor === sourcePath) {
     app.problem = 'The window cannot play this video even as a preview copy, so there is no picture. Its project can still be read.'
     return
   }
   askedFor = sourcePath
-  preview.preparing = true
+  preview.preparingFor = sourcePath
+  const mine = generation
   try {
     const copy = await makePreview(sourcePath)
-    if (app.opened?.sourcePath === sourcePath) preview.url = convertFileSrc(copy)
-    else void discardPreview() // another source was opened meanwhile
+    // After another source was opened the backend has already dropped this copy.
+    if (mine === generation) preview.url = convertFileSrc(copy)
   } catch (why) {
-    app.problem = `Could not prepare a preview of this video: ${why}`
+    if (mine === generation) app.problem = `Could not prepare a preview of this video: ${why}`
   } finally {
-    preview.preparing = false
+    if (mine === generation) preview.preparingFor = null
   }
 }
 
-/** Another source is open: its copy is no longer needed. */
+/** Another source is open: its copy, made or being made, is no longer needed. */
 export function forgetPreview() {
+  generation++
   askedFor = null
-  if (preview.url) void discardPreview()
+  if (preview.url || preview.preparingFor) void discardPreview()
   preview.url = null
+  preview.preparingFor = null
 }

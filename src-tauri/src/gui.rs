@@ -108,7 +108,7 @@ pub fn run(start: Option<PathBuf>) {
         .expect("error while building LoopCut")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                app.state::<preview::Current>().discard();
+                app.state::<preview::Current>().discard_and_wait();
             }
         });
 }

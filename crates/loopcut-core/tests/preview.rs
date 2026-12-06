@@ -3,16 +3,20 @@
 
 use loopcut_core::ffmpeg::find_tool;
 use loopcut_core::media::probe;
-use loopcut_core::preview::make;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn folder(label: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("preview-{label}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+fn make(source: &Path, out: &Path) -> loopcut_core::Result<()> {
+    loopcut_core::preview::make(source, out, &AtomicBool::new(false))
 }
 
 fn ffmpeg(args: &[&str]) {
@@ -288,4 +292,39 @@ fn a_clip_marked_on_the_copy_exports_that_part_of_the_original() {
         right > wrong,
         "export starts like the copy at 2 s ({wrong}), not at 1 s ({right})"
     );
+}
+
+#[test]
+fn cancelling_stops_the_encode_and_leaves_no_copy() {
+    let dir = folder("cancel");
+    let source = dir.join("long.mp4");
+    // Thirty seconds of 1080p is far more than can be converted in a fraction of a second.
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=1920x1080:rate=30:duration=30",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        source.to_str().unwrap(),
+    ]);
+    let copy = dir.join("copy.mp4");
+    let cancel = AtomicBool::new(false);
+
+    let why = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            cancel.store(true, Ordering::Relaxed);
+        });
+        loopcut_core::preview::make(&source, &copy, &cancel)
+    })
+    .unwrap_err()
+    .to_string();
+
+    assert!(why.contains("cancelled"), "{why}");
+    assert!(!copy.exists());
 }

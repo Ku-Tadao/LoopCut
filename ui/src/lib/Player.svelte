@@ -40,7 +40,7 @@
     onloadedmetadata={() => video.videoWidth === 0 && cannotPlay()}
     playsinline
   ></video>
-  {#if preview.preparing}
+  {#if preview.preparingFor}
     <div class="preparing" role="status">Preparing preview…</div>
   {/if}
 </div>
