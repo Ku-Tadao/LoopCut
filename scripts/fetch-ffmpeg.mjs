@@ -51,25 +51,32 @@ async function sha256(path) {
   return hash.digest('hex')
 }
 
-async function cachedArchive({ url, sha256: expected }) {
-  const path = join(cache, url.split('/').at(-1))
+// Tries each URL in turn (the repo's own mirror first, then the original host) until one gives
+// an archive with the pinned hash.
+async function cachedArchive({ urls, sha256: expected }) {
+  const path = join(cache, urls[0].split('/').at(-1))
   if ((await sha256(path)) === expected) {
     console.log(`cached  ${path}`)
     return path
   }
-  console.log(`download ${url}`)
   await mkdir(cache, { recursive: true })
-  const response = await fetch(url)
-  if (!response.ok) fail(`${url} answered HTTP ${response.status}`)
   const partial = `${path}.part`
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(partial))
-  const actual = await sha256(partial)
-  if (actual !== expected) {
-    await rm(partial)
-    fail(`${url} has SHA-256 ${actual}, expected ${expected}`)
+  for (const url of urls) {
+    console.log(`download ${url}`)
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      await pipeline(Readable.fromWeb(response.body), createWriteStream(partial))
+      const actual = await sha256(partial)
+      if (actual !== expected) throw new Error(`SHA-256 ${actual}, expected ${expected}`)
+      await rename(partial, path)
+      return path
+    } catch (error) {
+      console.error(`fetch-ffmpeg: ${url}: ${error.message}`)
+      await rm(partial, { force: true })
+    }
   }
-  await rename(partial, path)
-  return path
+  fail(`none of ${urls.join(', ')} gave the pinned archive`)
 }
 
 // bsdtar reads zip files. On Windows use the one Windows ships: Git Bash's GNU tar cannot.

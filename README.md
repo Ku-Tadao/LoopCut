@@ -4,7 +4,43 @@ LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Op
 
 The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
 
-**Status:** work in progress toward v0.1.0. Today the `loopcut` binary opens an empty window and answers `--version` and `--help`. There are no installers yet.
+**Status:** work in progress toward v0.1.0. Today the `loopcut` binary opens an empty window and answers `--version` and `--help`. Installers are built on every pull request and attached to each tagged pre-release (see Install).
+
+## Install
+
+Download the installer for your system from the [releases](https://github.com/Ku-Tadao/LoopCut/releases) page. FFmpeg is inside, so there is nothing else to install.
+
+### Windows 11
+
+Run `LoopCut_<version>_x64-setup.exe`. It installs for your user only (no administrator rights needed), into `%LOCALAPPDATA%\LoopCut`, and adds a Start menu entry. The installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher: choose More info, then Run anyway.
+
+### Mac (Apple Silicon)
+
+Open `LoopCut_<version>_aarch64.dmg` and drag LoopCut to Applications. Intel Macs are not supported.
+
+**First launch on a Mac.** The app is ad-hoc signed but not notarized (notarizing needs a paid Apple developer account), so macOS blocks it the first time:
+
+1. Open LoopCut from Applications. macOS says it cannot check the app for malicious software. Click Done.
+2. Open System Settings > Privacy & Security, scroll to the Security section and click Open Anyway next to LoopCut. Confirm, and enter your password or use Touch ID if asked.
+
+After that LoopCut opens normally. Or skip the dialog by clearing the download quarantine flag once, in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/LoopCut.app
+```
+
+The same step is needed again after you install a new version.
+
+### Where the binary is (command line and Agents)
+
+The installer does not put `loopcut` on your `PATH`. The one binary is both the window and the command line (see Use), so call it by its full path:
+
+| System | Path |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\LoopCut\loopcut.exe` |
+| macOS | `/Applications/LoopCut.app/Contents/MacOS/loopcut` |
+
+`ffmpeg` and `ffprobe` are in the same folder. Give an Agent this full path (or add the folder to your `PATH`, or on macOS `alias loopcut=/Applications/LoopCut.app/Contents/MacOS/loopcut`).
 
 ## Build
 
@@ -18,7 +54,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The fetch script must run before any `cargo` command, because the Tauri build fails when the FFmpeg files are missing. Downloads are cached in a per-user folder outside the repo (`%LOCALAPPDATA%\LoopCut` on Windows, `~/Library/Caches/LoopCut` on macOS), so repeat runs and other checkouts do not download again. The pinned version and checksums are in `scripts/ffmpeg-pins.json`.
+The fetch script must run before any `cargo` command, because the Tauri build fails when the FFmpeg files are missing. Downloads are cached in a per-user folder outside the repo (`%LOCALAPPDATA%\LoopCut` on Windows, `~/Library/Caches/LoopCut` on macOS), so repeat runs and other checkouts do not download again. The pinned version, checksums and download URLs (this repository's mirror first, then the original hosts) are in `scripts/ffmpeg-pins.json`.
 
 To work on the window with live reload run `npm run tauri dev`. To build a release binary at `target/release/loopcut` (`loopcut.exe` on Windows) run `npm run tauri build -- --no-bundle`. A plain `cargo build --release` produces a binary that looks for the dev server instead of its own frontend.
 
@@ -65,11 +101,13 @@ LoopCut looks for `ffmpeg` and `ffprobe` in the folder named by the `LOOPCUT_FFM
 | `src-tauri` | The `loopcut` binary: command line and Tauri window |
 | `ui` | The frontend: Svelte 5, Vite, TypeScript |
 | `scripts/fetch-ffmpeg.mjs` | Downloads and verifies the pinned FFmpeg |
+| `scripts/check-bundle.mjs` | CI check that a packaged app has FFmpeg beside `loopcut` and that it runs |
+| `.github/workflows` | `ci.yml` (build, test, package), `package.yml` (installer and disk image), `release.yml` (tag to pre-release) |
 | `docs` | Architecture decision records and research notes |
 
 ## FFmpeg
 
-LoopCut exports with [FFmpeg](https://ffmpeg.org), shipped as separate `ffmpeg` and `ffprobe` programs that LoopCut starts as their own processes. The pinned builds (FFmpeg 9.1) are GPL v3 builds: for Windows from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (via the [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg) releases) and for Apple Silicon from [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de). FFmpeg's source is at <https://ffmpeg.org/download.html> and the license text at <https://www.gnu.org/licenses/gpl-3.0.html>. FFmpeg is a trademark of Fabrice Bellard.
+LoopCut exports with [FFmpeg](https://ffmpeg.org), shipped as separate `ffmpeg` and `ffprobe` programs that LoopCut starts as their own processes. The pinned builds (FFmpeg 9.1) are GPL v3 builds: for Windows from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (via the [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg) releases) and for Apple Silicon from [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de). FFmpeg's source is at <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz> (more at <https://ffmpeg.org/download.html>) and the license text at <https://www.gnu.org/licenses/gpl-3.0.html>. The exact build files are also kept in the [ffmpeg-9.1-binaries](https://github.com/Ku-Tadao/LoopCut/releases/tag/ffmpeg-9.1-binaries) release of this repository, which the fetch script downloads from first. FFmpeg is a trademark of Fabrice Bellard.
 
 ## License
 

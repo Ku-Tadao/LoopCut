@@ -1,0 +1,94 @@
+name: Package
+
+# Builds the Windows installer and the Apple Silicon disk image, and checks that FFmpeg and
+# ffprobe sit beside the loopcut binary inside them and run. Called by ci.yml (every pull
+# request) and release.yml (version tags).
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: loopcut-windows
+            bundles: nsis
+          - os: macos-15 # arm64; macos-14 was retired by GitHub
+            artifact: loopcut-macos
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/AppData/Local/LoopCut
+            ~/Library/Caches/LoopCut
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-pins.json') }}
+
+      - run: node scripts/fetch-ffmpeg.mjs
+      - run: npm ci
+      - run: npm run tauri build -- --bundles ${{ matrix.bundles }}
+
+      # Windows: Tauri copies ffmpeg.exe and ffprobe.exe next to loopcut.exe in the build output.
+      # Then install the installer (silently, per user) and check the installed folder too.
+      - name: Check the Windows bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          node scripts/check-bundle.mjs target/release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $installer = Get-Item target/release/bundle/nsis/*-setup.exe
+          Start-Process -Wait -FilePath $installer.FullName -ArgumentList '/S'
+          node scripts/check-bundle.mjs "$env:LOCALAPPDATA\LoopCut"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # macOS: run the programs inside the built .app, then inside the app in the disk image.
+      - name: Check the Mac bundle
+        if: runner.os == 'macOS'
+        run: |
+          check() {
+            app="$1"
+            node scripts/check-bundle.mjs "$app/Contents/MacOS"
+            lipo -archs "$app/Contents/MacOS/loopcut" | grep -qx arm64
+            codesign --verify --deep --strict "$app"
+            signature=$(codesign -dv --verbose=2 "$app" 2>&1)
+            echo "$signature"
+            echo "$signature" | grep -q 'Signature=adhoc'
+          }
+          check target/release/bundle/macos/LoopCut.app
+          mkdir /tmp/dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg target/release/bundle/dmg/*.dmg
+          check /tmp/dmg/LoopCut.app
+          hdiutil detach /tmp/dmg
+
+      - name: Installer and disk image sizes
+        shell: bash
+        run: find target/release/bundle -maxdepth 2 \( -name '*.exe' -o -name '*.dmg' \) -exec ls -l {} +
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
