@@ -8,7 +8,7 @@ use crate::project::{Clip, Format, Loaded, Overrides, Settings, check_settings};
 use crate::{Error, Result};
 use serde::Serialize;
 use std::ffi::OsString;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -32,10 +32,20 @@ pub enum Progress<'a> {
         index: usize,
         total: usize,
     },
-    /// How much of the clip is encoded, from 0 to 1.
+    /// How much of the clip is encoded, from 0 to 1. With a size target this starts over for
+    /// each attempt.
     Encoding {
         clip: &'a Clip,
         fraction: f64,
+    },
+    /// An attempt came out `size` bytes, over the size target of `target` bytes, so attempt
+    /// number `attempt` (counting from 2) is starting with these other settings.
+    Retrying {
+        clip: &'a Clip,
+        attempt: usize,
+        size: u64,
+        target: u64,
+        encode: &'a Encode,
     },
     Finished {
         clip: &'a Clip,
@@ -65,10 +75,16 @@ impl From<Error> for Failed {
 pub struct Exported {
     pub clip: String,
     pub file: PathBuf,
+    /// The size of the file.
+    pub bytes: u64,
+    /// How many encodes it took: 1 unless a size target made it try again.
+    pub attempts: usize,
+    /// The settings of the attempt that produced the file.
+    pub encode: Encode,
 }
 
 /// The part of the upright picture to keep, in pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct PixelCrop {
     pub x: u32,
     pub y: u32,
@@ -77,7 +93,8 @@ pub struct PixelCrop {
 }
 
 /// One FFmpeg run with every choice made, in output terms.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Encode {
     pub format: Format,
     pub crop: Option<PixelCrop>,
@@ -86,6 +103,50 @@ pub struct Encode {
     pub fps: f64,
     /// Whether the file gets the source's sound.
     pub audio: bool,
+    /// GIF: the most colours in the palette. WebP: the encoder's quality, 0 to 100. Not used by
+    /// WebM and MP4, which have their own fixed quality.
+    pub quality: u32,
+    /// WebM and MP4: the most video bits per second the encoder may use, which is how a size
+    /// target holds. `None`: only the fixed quality limits it.
+    pub bitrate: Option<u64>,
+    /// WebM and MP4: bits per second for the sound, when `audio` is on.
+    pub audio_bitrate: u64,
+}
+
+/// Fewest pixels the ladder makes a picture, unless the picture was narrower to begin with.
+const MIN_WIDTH: u32 = 160;
+/// Encodes a size target may take for one clip: the first and the ladder's five more rungs.
+const MAX_ATTEMPTS: usize = 6;
+/// Share of the size target a first guess at the bitrate aims for: the container and the
+/// encoder's own misses take the rest.
+const AIM: f64 = 0.93;
+/// After an overshoot the bitrate is cut to what would land on this share of the target (a bit
+/// lower than the first aim, because VP9 follows a cut in bitrate only part of the way).
+const RETRY_AIM: f64 = 0.90;
+/// Least video bitrate tried; below this a picture is not worth encoding.
+const MIN_VIDEO_BITRATE: u64 = 10_000;
+
+/// Retry rungs of the GIF and WebP ladder after the first encode, which is the planned one:
+/// width as a share of the planned width, the highest frame rate, and the quality (GIF colours,
+/// WebP quality). Rungs lower in the table are smaller files.
+const GIF_LADDER: [(f64, f64, u32); 5] = [
+    (1.0, f64::INFINITY, 128),
+    (0.85, 15.0, 128),
+    (0.70, 12.0, 96),
+    (0.55, 10.0, 64),
+    (0.40, 8.0, 48),
+];
+const WEBP_LADDER: [(f64, f64, u32); 5] = [
+    (1.0, f64::INFINITY, 50),
+    (0.85, 15.0, 50),
+    (0.70, 12.0, 40),
+    (0.55, 10.0, 35),
+    (0.40, 8.0, 30),
+];
+
+/// Largest even number not above `v`.
+fn even(v: f64) -> u32 {
+    (v / 2.0).floor() as u32 * 2
 }
 
 /// Turns the effective export settings of a clip into one encode of this source: width never
@@ -95,7 +156,6 @@ pub fn plan(settings: &Settings, facts: &SourceFacts) -> Result<Encode> {
     if facts.width < 2 || facts.height < 2 {
         return Err(Error("the source picture is too small to export".into()));
     }
-    let even = |v: f64| (v / 2.0).floor() as u32 * 2;
     let (pw, ph) = (f64::from(facts.width), f64::from(facts.height));
     let crop = settings.crop.map(|c| {
         let w = even(c.w * pw).clamp(2, even(pw));
@@ -121,7 +181,97 @@ pub fn plan(settings: &Settings, facts: &SourceFacts) -> Result<Encode> {
         audio: matches!(settings.format, Format::Webm | Format::Mp4)
             && settings.audio
             && facts.has_audio,
+        quality: match settings.format {
+            Format::Gif => 256,
+            Format::Webp => 70,
+            _ => 0,
+        },
+        bitrate: None,
+        audio_bitrate: if settings.format == Format::Webm {
+            96_000
+        } else {
+            128_000
+        },
     })
+}
+
+/// The first encode to try for a clip of `seconds` that has to come out at most `target` bytes:
+/// `e` itself for GIF and WebP, which only shrink when they miss; for WebM and MP4 `e` with a
+/// bitrate cap worked out from the target and the length. The cap leaves room for the sound
+/// (a fifth of the bits, but within the usual range for the codec) and for the container. A
+/// clip that is small anyway stays under the cap and is not degraded by it.
+fn start(e: &Encode, target: u64, seconds: f64) -> Encode {
+    if !matches!(e.format, Format::Webm | Format::Mp4) {
+        return e.clone();
+    }
+    let total = target as f64 * 8.0 * AIM / seconds;
+    let (least, most) = if e.format == Format::Webm {
+        (32_000.0, 96_000.0)
+    } else {
+        (48_000.0, 128_000.0)
+    };
+    let audio = if e.audio {
+        (total * 0.2).clamp(least, most)
+    } else {
+        0.0
+    };
+    Encode {
+        bitrate: Some(((total - audio) as u64).max(MIN_VIDEO_BITRATE)),
+        audio_bitrate: if e.audio {
+            audio as u64
+        } else {
+            e.audio_bitrate
+        },
+        ..e.clone()
+    }
+}
+
+/// The encode to try after `last`, which was the `tried`th and came out `size` bytes, over
+/// `target`; `None` when nothing smaller is left to try. `first` is the planned encode.
+/// GIF and WebP take the next rung of their ladder, skipping a rung that would change nothing.
+/// WebM and MP4 scale the bitrate cap by how far the video part of the file was over its share.
+fn lower(
+    first: &Encode,
+    last: &Encode,
+    tried: usize,
+    size: u64,
+    target: u64,
+    seconds: f64,
+) -> Option<Encode> {
+    if tried >= MAX_ATTEMPTS {
+        return None;
+    }
+    let ladder = match first.format {
+        Format::Gif => &GIF_LADDER,
+        Format::Webp => &WEBP_LADDER,
+        _ => {
+            // The video's share of the file is what scales with the bitrate; the sound's is fixed.
+            let sound = if last.audio {
+                last.audio_bitrate as f64 * seconds / 8.0
+            } else {
+                0.0
+            };
+            let scale = ((RETRY_AIM * target as f64 - sound) / (size as f64 - sound)).max(0.0);
+            let bitrate = ((last.bitrate? as f64 * scale) as u64).max(MIN_VIDEO_BITRATE);
+            return (Some(bitrate) != last.bitrate).then(|| Encode {
+                bitrate: Some(bitrate),
+                ..last.clone()
+            });
+        }
+    };
+    let mut rungs = vec![first.clone()];
+    rungs.extend(ladder.iter().map(|&(share, fps, quality)| {
+        Encode {
+            width: even(f64::from(first.width) * share)
+                .max(MIN_WIDTH.min(first.width))
+                .min(first.width),
+            fps: first.fps.min(fps),
+            quality: quality.min(first.quality),
+            ..first.clone()
+        }
+    }));
+    rungs.dedup();
+    rungs.get(tried).cloned()
 }
 
 /// FFmpeg's arguments for encoding `seconds` of `source` from `start` into `out`.
@@ -144,12 +294,14 @@ fn args(e: &Encode, source: &Path, start: f64, seconds: f64, out: &Path) -> Vec<
         .collect();
     a.extend([format!("{start:.3}").into(), "-i".into(), source.into()]);
     a.extend(["-t".into(), format!("{seconds:.3}").into()]);
+    let quality = e.quality.to_string();
     let more: Vec<String> = match e.format {
         Format::Gif => vec![
             "-an".into(),
             "-filter_complex".into(),
             format!(
-                "[0:v:0]{chain},split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle"
+                "[0:v:0]{chain},split[a][b];[a]palettegen=max_colors={}:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle",
+                e.quality
             ),
             "-loop".into(),
             "0".into(),
@@ -162,12 +314,14 @@ fn args(e: &Encode, source: &Path, start: f64, seconds: f64, out: &Path) -> Vec<
                 v.push("-an".into());
             }
             v.extend(["-vf".into(), chain]);
-            let codecs: &[&str] = match format {
-                Format::Webp => &[
+            let rate = e.bitrate.map(|b| b.to_string());
+            let audio_rate = e.audio_bitrate.to_string();
+            let codecs: Vec<&str> = match format {
+                Format::Webp => vec![
                     "-c:v",
                     "libwebp_anim",
                     "-quality",
-                    "70",
+                    &quality,
                     "-compression_level",
                     "4",
                     "-loop",
@@ -175,11 +329,13 @@ fn args(e: &Encode, source: &Path, start: f64, seconds: f64, out: &Path) -> Vec<
                     "-pix_fmt",
                     "yuv420p",
                 ],
-                Format::Webm => &[
+                // With a bitrate this is constrained quality: the fixed quality, unless that
+                // would need more than the bitrate.
+                Format::Webm => vec![
                     "-c:v",
                     "libvpx-vp9",
                     "-b:v",
-                    "0",
+                    rate.as_deref().unwrap_or("0"),
                     "-crf",
                     "33",
                     "-row-mt",
@@ -193,24 +349,25 @@ fn args(e: &Encode, source: &Path, start: f64, seconds: f64, out: &Path) -> Vec<
                     "-c:a",
                     "libopus",
                     "-b:a",
-                    "96k",
+                    &audio_rate,
                 ],
-                _ => &[
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "medium",
-                    "-crf",
-                    "23",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "128k",
-                    "-movflags",
-                    "+faststart",
-                ],
+                _ => {
+                    let mut x264 = vec!["-c:v", "libx264", "-preset", "medium", "-crf", "23"];
+                    if let Some(rate) = &rate {
+                        x264.extend(["-maxrate", rate, "-bufsize", rate]);
+                    }
+                    x264.extend([
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        &audio_rate,
+                        "-movflags",
+                        "+faststart",
+                    ]);
+                    x264
+                }
             };
             v.extend(codecs.iter().map(|s| s.to_string()));
             v
@@ -296,6 +453,79 @@ pub fn encode(
     Ok(())
 }
 
+/// The choices of one attempt, for a person: "width 408, 12 fps, 128 colours".
+impl fmt::Display for Encode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "width {}, {} fps", self.width, self.fps)?;
+        match (self.format, self.bitrate) {
+            (Format::Gif, _) => write!(f, ", {} colours", self.quality),
+            (Format::Webp, _) => write!(f, ", quality {}", self.quality),
+            (_, Some(bits)) => write!(f, ", at most {} kbit/s", bits / 1000),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A file written by `fit`: the attempt that made it, its size, and how many it took.
+struct Fitted {
+    encode: Encode,
+    bytes: u64,
+    attempts: usize,
+}
+
+/// Encodes `clip` into `out` and, when there is a size target (in MB), encodes again with
+/// smaller settings until the file is at most that many bytes. The last attempt's file is left
+/// in `out`; if no attempt fits, that is an error and the file is for the caller to remove.
+fn fit(
+    source: &Path,
+    clip: &Clip,
+    first: &Encode,
+    target_mb: Option<f64>,
+    out: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Fitted> {
+    let seconds = clip.out_point - clip.in_point;
+    let target = target_mb.map(|mb| (mb * 1_000_000.0) as u64);
+    let mut e = target.map_or_else(|| first.clone(), |t| start(first, t, seconds));
+    let mut smallest = u64::MAX;
+    for attempt in 1.. {
+        encode(source, clip, &e, out, cancel, &mut |fraction| {
+            progress(Progress::Encoding { clip, fraction });
+        })?;
+        let bytes = std::fs::metadata(out)
+            .map_err(|e| Error(format!("cannot read {}: {e}", out.display())))?
+            .len();
+        let Some(target) = target.filter(|t| bytes > *t) else {
+            return Ok(Fitted {
+                encode: e,
+                bytes,
+                attempts: attempt,
+            });
+        };
+        smallest = smallest.min(bytes);
+        let Some(next) = lower(first, &e, attempt, bytes, target, seconds) else {
+            let mb = |bytes: u64| bytes as f64 / 1e6;
+            return Err(Error(format!(
+                "cannot fit the {} MB size target: the smallest file is {:.3} MB, {:.3} MB over (after {attempt} attempt{}); shorten the clip or raise the size target",
+                mb(target),
+                mb(smallest),
+                mb(smallest - target),
+                if attempt == 1 { "" } else { "s" },
+            )));
+        };
+        progress(Progress::Retrying {
+            clip,
+            attempt: attempt + 1,
+            size: bytes,
+            target,
+            encode: &next,
+        });
+        e = next;
+    }
+    unreachable!("`lower` ends the loop")
+}
+
 /// Replaces what a file name cannot hold on Windows or macOS, and cuts it to `MAX_NAME_BYTES`.
 fn safe(name: &str) -> String {
     let mut bytes = 0;
@@ -343,6 +573,11 @@ fn reserve(dir: &Path, stem: &str, clip: &Clip, format: Format) -> Result<PathBu
 /// one-run export settings: they replace the clip's and the project's and are not saved.
 /// A clip asked for by id is exported even if its own export switch is off.
 ///
+/// With a size target (the clip's, or the project's, or the one-run override) a file that comes
+/// out larger is encoded again with smaller settings, down to the floor of the ladder (see
+/// `lower`); a clip that cannot fit even then fails with no file left. A clip that fits at once
+/// is encoded once, at full quality.
+///
 /// Everything is checked before the first file is written. When a clip fails, or `cancel` is set
 /// (FFmpeg is stopped), its partial file is removed and the error comes back with the files of
 /// the clips finished before it, which stay.
@@ -375,7 +610,7 @@ pub fn export(
         .into_iter()
         .map(|c| {
             let settings = overrides.over(&c.settings.over(&project.settings));
-            plan(&settings, &loaded.facts).map(|e| (c, e))
+            plan(&settings, &loaded.facts).map(|e| (c, e, settings.size_target_mb))
         })
         .collect::<Result<Vec<_>>>()?;
 
@@ -401,27 +636,25 @@ pub fn export(
 
     let total = plans.len();
     let mut done = Vec::new();
-    for (i, (clip, e)) in plans.iter().enumerate() {
+    for (i, (clip, e, target)) in plans.iter().enumerate() {
         progress(Progress::Started {
             clip,
             index: i + 1,
             total,
         });
         let result = reserve(&dir, &stem, clip, e.format).and_then(|file| {
-            let encoded = encode(&source, clip, e, &file, cancel, &mut |fraction| {
-                progress(Progress::Encoding { clip, fraction });
-            });
-            if encoded.is_err() {
+            let fitted = fit(&source, clip, e, *target, &file, cancel, progress);
+            if fitted.is_err() {
                 let _ = std::fs::remove_file(&file);
             }
-            encoded.map(|()| file)
+            fitted.map(|fitted| (file, fitted))
         });
-        let file = match result {
-            Ok(file) => file,
+        let (file, fitted) = match result {
+            Ok(done) => done,
             Err(Error(why)) => {
                 return Err(Failed {
                     exported: done,
-                    error: Error(format!("clip {}: {why}", clip.id)),
+                    error: Error(format!("clip {} {:?}: {why}", clip.id, clip.name)),
                 });
             }
         };
@@ -429,6 +662,9 @@ pub fn export(
         done.push(Exported {
             clip: clip.id.clone(),
             file,
+            bytes: fitted.bytes,
+            attempts: fitted.attempts,
+            encode: fitted.encode,
         });
     }
     Ok(done)
@@ -454,7 +690,7 @@ mod tests {
             format,
             width,
             fps,
-            size_target_mb: 10.0,
+            size_target_mb: Some(10.0),
             audio,
             crop,
         }
@@ -563,6 +799,103 @@ mod tests {
                 assert_eq!(kept, expected, "{format} switch {on} source {has}");
             }
         }
+    }
+
+    fn encode_of(format: Format, width: u32, fps: u32, audio: bool) -> Encode {
+        plan(
+            &settings(format, width, fps, audio, None),
+            &facts(1280, 720, 30.0, true),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn the_first_bitrate_comes_from_the_target_and_the_length() {
+        // 1 MB over 4 s is 2,000,000 bit/s; 93 % of it is aimed for.
+        let silent = start(&encode_of(Format::Mp4, 480, 15, false), 1_000_000, 4.0);
+        assert_eq!(silent.bitrate, Some(1_860_000));
+        // Sound takes a fifth of that, within 48 to 128 kbit/s for AAC and 32 to 96 for Opus.
+        let with = start(&encode_of(Format::Mp4, 480, 15, true), 1_000_000, 4.0);
+        assert_eq!(with.audio_bitrate, 128_000);
+        assert_eq!(with.bitrate, Some(1_860_000 - 128_000));
+        let quiet = start(&encode_of(Format::Webm, 480, 15, true), 50_000, 4.0);
+        assert_eq!(quiet.audio_bitrate, 32_000);
+        // A target no bitrate can meet still gets a bitrate to try, at the floor.
+        let tiny = start(&encode_of(Format::Webm, 480, 15, false), 100, 4.0);
+        assert_eq!(tiny.bitrate, Some(MIN_VIDEO_BITRATE));
+        // GIF and WebP are not changed by a target: they only shrink after a miss.
+        let gif = encode_of(Format::Gif, 480, 15, false);
+        assert_eq!(start(&gif, 1_000_000, 4.0), gif);
+    }
+
+    #[test]
+    fn an_overshoot_scales_the_bitrate_down_until_the_floor() {
+        let first = start(&encode_of(Format::Mp4, 480, 15, false), 1_000_000, 4.0);
+        // 1,050,000 bytes where 900,000 (90 % of the target) is wanted.
+        let next = lower(&first, &first, 1, 1_050_000, 1_000_000, 4.0).unwrap();
+        assert_eq!(next.bitrate, Some(1_594_285));
+        // Sound is not scaled: 128 kbit/s for 4 s is 64,000 bytes of the 1,050,000.
+        let loud = start(&encode_of(Format::Mp4, 480, 15, true), 1_000_000, 4.0);
+        let next = lower(&loud, &loud, 1, 1_050_000, 1_000_000, 4.0).unwrap();
+        assert_eq!(
+            next.bitrate,
+            Some((1_732_000.0 * 836_000.0 / 986_000.0) as u64)
+        );
+        assert_eq!(next.audio_bitrate, 128_000);
+        assert_eq!((next.width, next.fps), (first.width, first.fps));
+        // Nothing lower than the floor, and no more than MAX_ATTEMPTS encodes.
+        let floor = Encode {
+            bitrate: Some(MIN_VIDEO_BITRATE),
+            ..first.clone()
+        };
+        assert_eq!(lower(&first, &floor, 2, 5_000_000, 1_000_000, 4.0), None);
+        assert_eq!(
+            lower(&first, &next, MAX_ATTEMPTS, 2_000_000, 1_000_000, 4.0),
+            None
+        );
+    }
+
+    #[test]
+    fn gif_and_webp_walk_a_ladder_of_smaller_settings_and_stop_at_its_floor() {
+        for format in [Format::Gif, Format::Webp] {
+            let first = encode_of(format, 480, 15, false);
+            let mut rungs = vec![first.clone()];
+            while let Some(next) = lower(&first, rungs.last().unwrap(), rungs.len(), 9, 1, 3.0) {
+                rungs.push(next);
+            }
+            assert_eq!(rungs.len(), MAX_ATTEMPTS, "{format}");
+            for pair in rungs.windows(2) {
+                let (a, b) = (&pair[0], &pair[1]);
+                assert!(
+                    b.width <= a.width && b.fps <= a.fps && b.quality <= a.quality,
+                    "{format}: {a:?} then {b:?}"
+                );
+                assert_ne!(a, b);
+            }
+            let floor = rungs.last().unwrap();
+            assert_eq!((floor.width, floor.fps), (192, 8.0), "{format}");
+            assert!(floor.quality < first.quality);
+        }
+    }
+
+    #[test]
+    fn the_ladder_never_widens_a_picture_and_skips_rungs_that_change_nothing() {
+        // A 100 px picture is already under the 160 px floor, and a 5 fps source is under every
+        // rung's frame rate: only the quality can still go down.
+        let narrow = plan(
+            &settings(Format::Gif, 100, 5, false, None),
+            &facts(100, 100, 5.0, false),
+        )
+        .unwrap();
+        let mut rungs = vec![narrow.clone()];
+        while let Some(next) = lower(&narrow, rungs.last().unwrap(), rungs.len(), 9, 1, 3.0) {
+            rungs.push(next);
+        }
+        assert!(rungs.iter().all(|r| r.width == 100 && r.fps == 5.0));
+        assert_eq!(
+            rungs.iter().map(|r| r.quality).collect::<Vec<_>>(),
+            [256, 128, 96, 64, 48]
+        );
     }
 
     #[test]

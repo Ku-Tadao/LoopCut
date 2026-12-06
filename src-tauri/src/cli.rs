@@ -139,9 +139,17 @@ pub struct SetSettings {
     /// Frames per second, a whole number.
     #[arg(long, allow_negative_numbers = true)]
     fps: Option<i64>,
-    /// Size target in MB (1 MB = 1,000,000 bytes).
-    #[arg(long, value_name = "MB", allow_negative_numbers = true)]
+    /// Size target in MB (1 MB = 1,000,000 bytes): exports are made to fit under it.
+    #[arg(
+        long,
+        value_name = "MB",
+        allow_negative_numbers = true,
+        conflicts_with = "no_size_target"
+    )]
     size_target: Option<f64>,
+    /// No size target: exports are not limited in size.
+    #[arg(long)]
+    no_size_target: bool,
     /// Keep sound (WebM and MP4 only).
     #[arg(long, conflicts_with = "no_audio")]
     audio: bool,
@@ -176,6 +184,17 @@ pub struct ExportArgs {
     /// Frames per second, a whole number (never above the source's).
     #[arg(long)]
     fps: Option<u32>,
+    /// Size target in MB (1 MB = 1,000,000 bytes): the file is made to fit under it.
+    #[arg(
+        long,
+        value_name = "MB",
+        allow_negative_numbers = true,
+        conflicts_with = "no_size_target"
+    )]
+    size_target: Option<f64>,
+    /// No size target: the file is not limited in size.
+    #[arg(long)]
+    no_size_target: bool,
     /// Keep sound (WebM and MP4 only).
     #[arg(long, conflicts_with = "no_audio")]
     audio: bool,
@@ -372,7 +391,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 format: s.format,
                 width: s.width,
                 fps: s.fps,
-                size_target_mb: s.size_target,
+                size_target_mb: s.size_target.map(Some).or(s.no_size_target.then_some(None)),
                 audio: switch(s.audio, s.no_audio),
                 crop: s.crop.map(Some).or(s.no_crop.then_some(None)),
                 reset: s.reset,
@@ -386,7 +405,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 && change.reset.is_empty()
             {
                 return Err(nothing_to_change(
-                    "--format, --width, --fps, --size-target, --audio, --no-audio, --crop, --no-crop or --reset",
+                    "--format, --width, --fps, --size-target, --no-size-target, --audio, --no-audio, --crop, --no-crop or --reset",
                 ));
             }
             let (loaded, ()) =
@@ -402,9 +421,9 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 format: a.format,
                 width: a.width,
                 fps: a.fps,
+                size_target_mb: a.size_target.map(Some).or(a.no_size_target.then_some(None)),
                 audio: switch(a.audio, a.no_audio),
                 crop: a.crop.map(Some).or(a.no_crop.then_some(None)),
-                ..Overrides::default()
             };
             let cancel = Arc::new(AtomicBool::new(false));
             let on_ctrl_c = Arc::clone(&cancel);
@@ -427,7 +446,21 @@ fn execute(command: Command, json: bool) -> Result<()> {
                                 clip.id, clip.name
                             );
                         }
-                        Progress::Finished { file, .. } => println!("  wrote {}", file.display()),
+                        Progress::Retrying {
+                            attempt,
+                            size,
+                            target,
+                            encode,
+                            ..
+                        } => println!(
+                            "  {} MB is over the {} MB size target; attempt {attempt}: {encode}",
+                            megabytes(size),
+                            megabytes(target)
+                        ),
+                        Progress::Finished { file, .. } => {
+                            let size = std::fs::metadata(file).map_or(0, |m| m.len());
+                            println!("  wrote {} ({} MB)", file.display(), megabytes(size));
+                        }
                         Progress::Encoding { .. } => {}
                     }
                 },
@@ -446,6 +479,12 @@ fn execute(command: Command, json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A size in bytes as MB (1 MB = 1,000,000 bytes), without trailing zeros: `0.3`, `12.5`.
+fn megabytes(bytes: u64) -> String {
+    let text = format!("{:.3}", bytes as f64 / 1e6);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 fn nothing_to_change(options: &str) -> Error {
@@ -516,12 +555,14 @@ fn settings_line(s: &project::Settings) -> String {
     let crop = s.crop.map_or("no crop".to_string(), |c| {
         format!("crop {},{},{},{}", c.x, c.y, c.w, c.h)
     });
+    let size = s.size_target_mb.map_or("no size target".to_string(), |mb| {
+        format!("size target {mb} MB")
+    });
     format!(
-        "{}, width {}, {} fps, size target {} MB, {}, {crop}",
+        "{}, width {}, {} fps, {size}, {}, {crop}",
         s.format,
         s.width,
         s.fps,
-        s.size_target_mb,
         if s.audio { "sound on" } else { "sound off" }
     )
 }

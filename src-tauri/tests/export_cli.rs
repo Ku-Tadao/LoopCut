@@ -23,6 +23,8 @@ struct Fixtures {
     rotated: PathBuf,
     /// 321x241 (4:4:4, the only way H.264 holds an odd size).
     odd: PathBuf,
+    /// 320x240 with sound and heavy noise: hard to compress, so a small size target bites.
+    busy: PathBuf,
 }
 
 /// A temp folder removed on drop.
@@ -93,7 +95,27 @@ fn fixtures() -> &'static Fixtures {
             vertical: dir.join("vertical.mp4"),
             rotated: dir.join("rotated.mp4"),
             odd: dir.join("odd.mp4"),
+            busy: dir.join("busy.mp4"),
         };
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=30:duration=4,noise=alls=40:allf=t+u",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=4",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "12",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            f.busy.to_str().unwrap(),
+        ]);
         make("320x240", true, "yuv420p", &f.landscape);
         make("320x240", false, "yuv420p", &f.silent);
         make("180x320", true, "yuv420p", &f.vertical);
@@ -519,4 +541,148 @@ fn a_bare_relative_source_name_starting_with_a_dash_exports_beside_it() {
     ]);
     in_dir(&["export", "--", "-x.mp4"]);
     assert!(dir.path().join("-x-a.gif").is_file());
+}
+
+// ---- size target -----------------------------------------------------------------------------
+
+fn bytes_in(mb: f64) -> u64 {
+    (mb * 1_000_000.0) as u64
+}
+
+/// Exports with `--json` and returns the one file written, as reported.
+fn export_one(source: &str, args: &[&str]) -> Value {
+    let mut all = vec!["export", source, "--json"];
+    all.extend(args);
+    let report: Value = serde_json::from_str(&ok(&all)).unwrap();
+    let files = report["exported"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{report}");
+    files[0].clone()
+}
+
+#[test]
+fn every_format_comes_out_at_or_under_the_size_target() {
+    let (dir, source) = workspace(&fixtures().busy);
+    add_clip(&source, "hard", "0.5", "3.5");
+    // Each target is well below what the clip needs at full quality, so every format has to work.
+    for (format, mb) in [("gif", 0.5), ("webp", 0.3), ("webm", 0.12), ("mp4", 0.12)] {
+        let target = mb.to_string();
+        let done = export_one(
+            &source,
+            &["--format", format, "--audio", "--size-target", &target],
+        );
+        let file = PathBuf::from(done["file"].as_str().unwrap());
+        let size = fs::metadata(&file).unwrap().len();
+        assert!(
+            size <= bytes_in(mb),
+            "{format}: {size} bytes is over {mb} MB"
+        );
+        assert_eq!(
+            done["bytes"], size,
+            "{format}: the reported size is the file's"
+        );
+        if format == "gif" || format == "webp" {
+            assert!(done["attempts"].as_u64().unwrap() > 1, "{format}: {done}");
+        }
+        // The cut itself is unharmed: 3 s, within one frame of the lowest frame rate tried.
+        assert_length(&file, 3.0, 8.0);
+        fs::remove_file(&file).unwrap();
+    }
+    assert!(names(dir.path()).is_empty());
+}
+
+#[test]
+fn a_clip_that_already_fits_is_encoded_once_at_full_quality() {
+    let (_dir, source) = workspace(&fixtures().busy);
+    add_clip(&source, "easy", "0", "2");
+    for format in ["gif", "webp", "webm", "mp4"] {
+        // The project's own size target is 10 MB: far above what 2 s at 320x240 comes to.
+        let with_target = export_one(&source, &["--format", format]);
+        let without = export_one(&source, &["--format", format, "--no-size-target"]);
+        assert_eq!(with_target["attempts"], 1, "{format}: {with_target}");
+        assert_eq!(without["attempts"], 1);
+        let (a, b) = (with_target["encode"].clone(), without["encode"].clone());
+        assert_eq!(a["width"], 320, "{format}: not scaled down");
+        assert_eq!(a["fps"], 15.0, "{format}: frame rate kept");
+        assert_eq!(a["quality"], b["quality"], "{format}");
+        if format == "gif" || format == "webp" {
+            // Same picture settings and the same file as when no target is set.
+            assert_eq!(with_target["bytes"], without["bytes"], "{format}");
+        }
+    }
+}
+
+#[test]
+fn a_clip_that_cannot_fit_fails_naming_the_clip_and_the_target_and_leaves_no_file() {
+    let (dir, source) = workspace(&fixtures().busy);
+    add_clip(&source, "hopeless", "0", "1.5");
+    let project = format!("{source}.loopcut.json");
+    let before = fs::read(&project).unwrap();
+    for format in ["gif", "webp", "webm", "mp4"] {
+        let why = refused(&[
+            "export",
+            &source,
+            "--json",
+            "--format",
+            format,
+            "--audio",
+            "--size-target",
+            "0.001",
+        ]);
+        assert!(
+            why.contains("c1") && why.contains("hopeless"),
+            "{format}: the clip is not named: {why}"
+        );
+        assert!(
+            why.contains("0.001 MB") && why.contains("size target"),
+            "{format}: the target is not named: {why}"
+        );
+        assert!(
+            names(dir.path()).is_empty(),
+            "{format} left {:?}",
+            names(dir.path())
+        );
+    }
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
+
+#[test]
+fn a_miss_keeps_the_files_of_the_clips_that_fit_and_the_target_can_be_set_per_clip_or_dropped() {
+    let (dir, source) = workspace(&fixtures().busy);
+    add_clip(&source, "fine", "0", "1");
+    add_clip(&source, "tight", "1", "3");
+    ok(&[
+        "settings",
+        "set",
+        &source,
+        "--clip",
+        "c2",
+        "--size-target",
+        "0.001",
+    ]);
+    let out = loopcut(&["export", &source, "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["exported"].as_array().unwrap().len(), 1);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("c2"));
+    assert_eq!(names(dir.path()), ["demo-fine.gif"]);
+    // One run can drop the target, whatever the clip and the project say.
+    ok(&["settings", "set", &source, "--size-target", "0.001"]);
+    ok(&["export", &source, "--clip", "c2", "--no-size-target"]);
+    assert!(dir.path().join("demo-tight.gif").is_file());
+    // ... or replace it, and neither changes the project file.
+    ok(&["export", &source, "--clip", "c2", "--size-target", "5"]);
+    assert!(dir.path().join("demo-tight-2.gif").is_file());
+    let shown = ok(&["show", &source, "--json"]);
+    let project: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(project["project"]["settings"]["sizeTargetMb"], 0.001);
+}
+
+#[test]
+fn text_output_says_when_an_export_is_retried_and_with_what() {
+    let (_dir, source) = workspace(&fixtures().busy);
+    add_clip(&source, "hard", "0", "3");
+    let out = ok(&["export", &source, "--size-target", "0.3"]);
+    assert!(out.contains("over the 0.3 MB size target"), "{out}");
+    assert!(out.contains("attempt 2"), "{out}");
+    assert!(out.contains("wrote") && out.contains("MB"), "{out}");
 }
