@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { app, loopSelected, player, sourceUrl, togglePlay } from './state.svelte'
+  import { app, loopSelected, onPause, player, sourceUrl, togglePlay } from './state.svelte'
 
   let video: HTMLVideoElement
 
@@ -27,7 +27,7 @@
     src={sourceUrl()}
     onclick={togglePlay}
     onplay={() => (player.playing = true)}
-    onpause={() => (player.playing = false)}
+    onpause={onPause}
     onerror={() => (app.problem = 'The window cannot play this video, so there is no picture. Its project can still be read.')}
     playsinline
   ></video>

@@ -72,11 +72,19 @@ export async function pickAndOpen() {
 /** Follows the project file while the window is open. Returns how to stop. */
 export const followProject = () => onProjectChanged(apply)
 
+/** Edits, undo and redo go one at a time, in the order asked: each writes the file and moves the history, and two at once would leave the history out of step with the file. */
+let turn: Promise<unknown> = Promise.resolve()
+const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
+  const result = turn.then(task)
+  turn = result.catch(() => {})
+  return result
+}
+
 /** Sends one edit to the backend, which has the core make it and save the file. If the core refuses, the reason is shown and nothing changes: the timeline snaps back to the file. */
-async function edit<T extends Opened>(send: (projectFile: string) => Promise<T>): Promise<T | null> {
+async function send<T extends Opened>(request: (projectFile: string) => Promise<T>): Promise<T | null> {
   if (!app.opened) return null
   try {
-    const saved = await send(app.opened.path)
+    const saved = await request(app.opened.path)
     apply(saved)
     return saved
   } catch (why) {
@@ -84,6 +92,8 @@ async function edit<T extends Opened>(send: (projectFile: string) => Promise<T>)
     return null
   }
 }
+
+const edit = <T extends Opened>(request: (projectFile: string) => Promise<T>) => inTurn(() => send(request))
 
 const length = () => app.opened?.facts.length ?? 0
 
@@ -142,25 +152,36 @@ export async function removeSelected() {
 }
 
 /** Steps the project back or forward through the session's history, writing that state to the file. */
-async function travel(step: 'undo' | 'redo') {
-  const to = history[step]()
-  if (to && !(await edit((file) => backend.restoreProject(file, to)))) {
-    history[step === 'undo' ? 'redo' : 'undo']() // it was refused, so the history stays where the file is
-  }
-}
+const travel = (step: 'undo' | 'redo') =>
+  inTurn(async () => {
+    const to = history[step]()
+    if (to && !(await send((file) => backend.restoreProject(file, to)))) {
+      history[step === 'undo' ? 'redo' : 'undo']() // it was refused, so the history stays where the file is
+    }
+  })
 
 export const undo = () => travel('undo')
 export const redo = () => travel('redo')
 
 /** While the selected clip plays, sends the playhead back to its in point when it reaches the out point. */
-export function loopSelected() {
+export function loopSelected(playing = player.playing) {
   const video = player.video
   const clip = selectedClip()
-  if (!video || !clip || !(player.playing || video.ended)) return
+  if (!video || !clip || !playing) return
   const to = loopBack(video.currentTime, clip)
   if (to === null) return
   seek(to)
   if (video.paused) void video.play().catch(() => {})
+}
+
+/**
+ * The video paused. Playing off the end of the source stops it there, so a clip that ends where the
+ * source ends loops from here. Seeking a paused video to the end is no playing and starts nothing.
+ */
+export function onPause() {
+  const ranOff = player.playing && player.video?.ended
+  player.playing = false
+  if (ranOff) loopSelected(true)
 }
 
 /** A button keeps focus after a click, and then Space would press it again instead of playing. */

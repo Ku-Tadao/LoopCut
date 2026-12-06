@@ -59,7 +59,8 @@
     const run = action[key]
     if (run) {
       event.preventDefault()
-      void run()
+      // A held key repeats: only frame stepping should, not an edit or play/pause.
+      if (!event.repeat || key === ',' || key === '.') void run()
     }
   }
 </script>
