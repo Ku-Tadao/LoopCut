@@ -524,3 +524,58 @@ fn the_command_line_adds_to_the_same_recents_list_and_prints_it_as_json() {
     );
     assert_eq!(recent["projects"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn every_command_line_command_that_opens_a_project_puts_it_on_the_recents_list() {
+    let dir = TempDir::new();
+    let source = dir.source();
+    let src = source.to_str().unwrap();
+    let project = project_file(&source);
+    let proj = project.as_str();
+    let run = |data: &Path, args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_loopcut"))
+            .args(args)
+            .env("LOOPCUT_DATA_DIR", data)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    run(&dir.path().join("setup"), &["init", src]);
+    run(
+        &dir.path().join("setup"),
+        &["clip", "add", src, "--in", "1", "--out", "2"],
+    );
+    run(
+        &dir.path().join("setup"),
+        &["bookmark", "add", src, "--at", "3"],
+    );
+
+    let out = dir.path().join("out");
+    let out = out.to_str().unwrap();
+    let commands: Vec<Vec<&str>> = vec![
+        vec!["clip", "add", src, "--in", "2", "--out", "3"],
+        vec!["clip", "set", src, "c1", "--name", "x"],
+        vec!["clip", "rm", src, "c1"],
+        vec!["bookmark", "add", src, "--at", "4"],
+        vec!["bookmark", "set", src, "b1", "--name", "x"],
+        vec!["bookmark", "rm", src, "b1"],
+        vec!["settings", "set", src, "--fps", "10"],
+        vec!["export", src, "--format", "gif", "--out", out],
+        vec!["info", proj],
+    ];
+    for (n, args) in commands.iter().enumerate() {
+        let data = dir.path().join(format!("data{n}"));
+        run(&data, args);
+        let listed = run(&data, &["recents"]);
+        assert_eq!(
+            Path::new(listed.trim()),
+            Path::new(&project),
+            "{args:?} left the recents list as {listed:?}"
+        );
+    }
+}

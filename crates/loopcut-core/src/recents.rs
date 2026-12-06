@@ -16,8 +16,9 @@ pub fn default_file() -> Option<PathBuf> {
     let folder = match std::env::var_os(DATA_DIR_ENV).filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None if cfg!(windows) => PathBuf::from(std::env::var_os("APPDATA")?).join("LoopCut"),
-        None => PathBuf::from(std::env::var_os("HOME")?)
-            .join("Library/Application Support/LoopCut"),
+        None => {
+            PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/LoopCut")
+        }
     };
     Some(folder.join(FILE_NAME))
 }
@@ -60,13 +61,16 @@ mod tests {
 
     impl Dir {
         fn new(label: &str) -> Dir {
-            let dir = std::env::temp_dir().join(format!("loopcut-recents-{}-{label}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("loopcut-recents-{}-{label}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Dir(dir)
         }
         fn project(&self, name: &str) -> PathBuf {
-            let path = self.0.join(format!("{name}{}", crate::project::FILE_SUFFIX));
+            let path = self
+                .0
+                .join(format!("{name}{}", crate::project::FILE_SUFFIX));
             std::fs::write(&path, "{}").unwrap();
             path
         }
@@ -101,7 +105,9 @@ mod tests {
     #[test]
     fn only_the_newest_few_are_kept() {
         let dir = Dir::new("cap");
-        let projects: Vec<_> = (0..CAP + 3).map(|i| dir.project(&format!("p{i}"))).collect();
+        let projects: Vec<_> = (0..CAP + 3)
+            .map(|i| dir.project(&format!("p{i}")))
+            .collect();
         for p in &projects {
             add(&dir.list(), p).unwrap();
         }

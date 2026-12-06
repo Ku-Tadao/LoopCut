@@ -4,7 +4,7 @@ LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Op
 
 The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
 
-**Status:** work in progress toward v0.1.0. Today the `loopcut` binary opens an empty window, runs the command line and serves MCP. Installers are built on every pull request and attached to each tagged pre-release (see Install).
+**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it, and shows its Clips and Bookmarks on a zoomable timeline (editing them in the window is next); the command line edits the Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
 
 ## Install
 
@@ -61,10 +61,13 @@ To work on the window with live reload run `npm run tauri dev`. To build a relea
 ## Use
 
 ```sh
-loopcut              # open the window
+loopcut              # open the window, then pick a video or drop one on it
+loopcut demo.mp4     # open the window on a video (or on its project file); the project is created if there is none
 loopcut --version
 loopcut --help
 ```
+
+In the window, open a video with the button, by dropping it on the window, or by naming it on the command line. Space plays and pauses, a click or drag on empty timeline space seeks, `,` and `.` step a frame, the wheel zooms at the cursor and shift+wheel pans. The window follows the Project file: an edit made by the command line or an Agent shows within a second. The Projects you opened lately are remembered (newest first, at most 20) in `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`), or in the folder named by `LOOPCUT_DATA_DIR`.
 
 The command line edits the Project file (`demo.mp4.loopcut.json`, beside the Source). Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
 
@@ -89,7 +92,7 @@ loopcut mcp                                             # the MCP server, see be
 
 `export` writes one file per Clip as `<source stem>-<clip name>.<ext>` beside the Source (or in `--out`, made if missing); a name already taken gets `-2`, `-3`, and nothing is ever overwritten. It re-encodes, so a file starts and ends on the Clip's In point and Out point. `--format`, `--width`, `--fps`, `--audio` / `--no-audio` and `--crop` / `--no-crop` apply to this run only, replace the Clip's and the Project's settings, and leave the Project file alone. Width is never larger than the cropped picture and fps never above the Source's (its fastest rate, if it is variable; GIF stops at 50). Sound is kept only in WebM and MP4, when it is on and the Source has it. If a Clip fails or the export is cancelled (Ctrl-C in a terminal), FFmpeg is stopped and the unfinished file removed; files of Clips finished before that stay, and `--json` still lists them on stdout before the error. The Ctrl-C hookup itself has no automated test. The Size target is not applied yet.
 
-`init` and `show` (and every MCP tool) put the Project on the recents list, a small JSON file in your app-data folder (`%APPDATA%\LoopCut\recents.json` on Windows, `~/Library/Application Support/LoopCut/recents.json` on macOS; the folder named by `LOOPCUT_DATA_DIR` instead, if set). It keeps the newest 20 and `recents` leaves out Projects whose file is gone.
+Every command that opens a Project (and every MCP tool) puts it on the recents list, a small JSON file in your app-data folder (`%APPDATA%\LoopCut\recents.json` on Windows, `~/Library/Application Support/LoopCut/recents.json` on macOS; the folder named by `LOOPCUT_DATA_DIR` instead, if set). It keeps the newest 20 and `recents` leaves out Projects whose file is gone.
 
 On Windows the release binary is a GUI program that attaches to the terminal that started it, so its output shows up in the terminal. `cmd` and PowerShell return the prompt before it finishes, though, and do not set the exit code: in scripts use `Start-Process -Wait`, pipe the output (`loopcut export ... | Out-String`), or use Git Bash.
 
@@ -151,7 +154,7 @@ LoopCut looks for `ffmpeg` and `ffprobe` in the folder named by the `LOOPCUT_FFM
 
 | Path | What |
 | --- | --- |
-| `crates/loopcut-core` | Core library: the Project model, FFmpeg discovery, Source facts and Export |
+| `crates/loopcut-core` | Core library: the Project model, FFmpeg discovery, Source facts, Export and recents |
 | `src-tauri` | The `loopcut` binary: command line and Tauri window |
 | `ui` | The frontend: Svelte 5, Vite, TypeScript |
 | `scripts/fetch-ffmpeg.mjs` | Downloads and verifies the pinned FFmpeg |

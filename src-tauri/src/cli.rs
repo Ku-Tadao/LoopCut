@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[derive(Parser)]
 #[command(bin_name = "loopcut", version, about)]
 pub struct Cli {
-    /// A video or project to open in the window (not yet implemented: opens an empty window).
+    /// A video or project to open in the window.
     pub path: Option<PathBuf>,
 
     #[command(subcommand)]
@@ -277,7 +277,6 @@ fn execute(command: Command, json: bool) -> Result<()> {
         Command::Mcp => crate::mcp::serve()?,
         Command::Init { source } => {
             let loaded = project::create(&source)?;
-            remember(&loaded);
             print(
                 json,
                 &loaded,
@@ -287,12 +286,12 @@ fn execute(command: Command, json: bool) -> Result<()> {
         }
         Command::Show { path } => {
             let loaded = project::open(&path)?;
-            remember(&loaded);
             print(json, &loaded, None, describe(&loaded));
         }
         Command::Info { path } => {
             let source = if path.to_string_lossy().ends_with(project::FILE_SUFFIX) {
                 let loaded = project::open(&path)?;
+                remember(&loaded);
                 loaded.project.source_path(&loaded.path)
             } else {
                 path
@@ -405,6 +404,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
         }
         Command::Export(a) => {
             let loaded = project::open(&a.path)?;
+            remember(&loaded);
             let overrides = Overrides {
                 format: a.format,
                 width: a.width,
@@ -468,8 +468,10 @@ pub(crate) fn nothing_to_change(options: &str) -> Error {
     Error(format!("nothing to change: give at least one of {options}"))
 }
 
-/// One line for a success without `--json`, or the project and its source facts with it.
+/// One line for a success without `--json`, or the project and its source facts with it. Every
+/// command that edits or shows a project reports through here, so it is remembered here.
 fn print(json: bool, loaded: &Loaded, id: Option<&str>, line: String) {
+    remember(loaded);
     if json {
         println!("{}", loaded.report(id));
     } else {

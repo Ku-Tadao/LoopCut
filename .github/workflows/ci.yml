@@ -45,6 +45,7 @@ jobs:
 
       - run: npm ci
       - run: npm run check -w ui
+      - run: npm test -w ui
       - run: npm run build -w ui
       - run: cargo build --workspace
       - run: cargo test --workspace

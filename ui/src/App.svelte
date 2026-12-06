@@ -1,6 +1,99 @@
-<main>
-  <h1>LoopCut</h1>
-</main>
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { onFileDrop, startPath } from './lib/api'
+  import Player from './lib/Player.svelte'
+  import SidePanel from './lib/SidePanel.svelte'
+  import {
+    app,
+    followProject,
+    open,
+    pickAndOpen,
+    player,
+    select,
+    step,
+    togglePlay,
+  } from './lib/state.svelte'
+  import Timeline from './lib/Timeline.svelte'
+  import { formatTime } from './lib/timeline'
+
+  let holdingFile = $state(false)
+
+  onMount(() => {
+    const stops = [followProject(), onFileDrop((holding) => (holdingFile = holding), (paths) => paths[0] && open(paths[0]))]
+    startPath().then((path) => {
+      if (path) void open(path)
+    })
+    return () => stops.forEach((stop) => stop.then((off) => off()))
+  })
+
+  function keydown(event: KeyboardEvent) {
+    const target = event.target as HTMLElement
+    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input, textarea, select')) return
+    if (!app.opened) return
+    const action: Record<string, () => void> = {
+      ' ': togglePlay,
+      ',': () => step(-1),
+      '.': () => step(1),
+      Escape: () => select(null),
+    }
+    const run = action[event.key]
+    if (run) {
+      event.preventDefault()
+      run()
+    }
+  }
+
+  /** A button keeps focus after a click, and then Space would press it again instead of playing. */
+  const press = (action: () => void) => (event: MouseEvent) => {
+    ;(event.currentTarget as HTMLElement).blur()
+    action()
+  }
+</script>
+
+<svelte:window onkeydown={keydown} />
+
+<div class="window" class:holding={holdingFile}>
+  <header>
+    <button onclick={press(pickAndOpen)}>Open video…</button>
+    {#if app.opened}
+      <span class="source">{app.opened.project.source}</span>
+    {/if}
+  </header>
+
+  {#if app.problem}
+    <div class="problem" role="alert">
+      <span>{app.problem}</span>
+      <button class="dismiss" aria-label="Dismiss" onclick={() => (app.problem = null)}>×</button>
+    </div>
+  {/if}
+
+  {#if app.opened}
+    <main>
+      <Player />
+      <SidePanel />
+    </main>
+    <footer>
+      <div class="transport">
+        <button onclick={press(togglePlay)}>{player.playing ? 'Pause' : 'Play'}</button>
+        <button aria-label="Back one frame" onclick={press(() => step(-1))}>‹</button>
+        <button aria-label="Forward one frame" onclick={press(() => step(1))}>›</button>
+        <span class="time">{formatTime(player.time)} / {formatTime(app.opened.facts.length)}</span>
+        <span class="hint">Space play · , . step a frame · wheel zoom · shift+wheel pan</span>
+      </div>
+      <Timeline />
+    </footer>
+  {:else}
+    <div class="welcome">
+      <p>Open a video to start cutting it.</p>
+      <button class="primary" onclick={press(pickAndOpen)}>Open video…</button>
+      <p class="or">or drop one on this window</p>
+    </div>
+  {/if}
+
+  {#if holdingFile}
+    <div class="drop">Drop to open</div>
+  {/if}
+</div>
 
 <style>
   :global(html, body, #app) {
@@ -8,16 +101,108 @@
     height: 100%;
     background: #1b1b1f;
     color: #e6e6ea;
-    font-family: system-ui, sans-serif;
+    font: 13px system-ui, sans-serif;
+  }
+  :global(button) {
+    font: inherit;
+    color: inherit;
+    padding: 4px 10px;
+    background: #2c2c35;
+    border: 1px solid #44444f;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  :global(button:hover) {
+    background: #363642;
+  }
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 10px;
+  }
+  .source {
+    color: #9a9aa6;
+  }
+  .problem {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    margin: 0 10px 8px;
+    padding: 8px 12px;
+    background: #4a1d24;
+    border: 1px solid #b4414f;
+    border-radius: 6px;
+  }
+  .dismiss {
+    padding: 0 8px;
+    background: transparent;
+    border: 0;
+    font-size: 16px;
   }
   main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+  }
+  footer {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+  }
+  .transport {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .time {
+    margin-left: 8px;
+    font: 13px ui-monospace, monospace;
+  }
+  .hint {
+    margin-left: auto;
+    font-size: 11px;
+    color: #8a8a96;
+  }
+  .welcome {
+    flex: 1;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 10px;
+  }
+  .welcome p {
+    margin: 0;
+  }
+  .primary {
+    padding: 8px 18px;
+    background: #3b82f6;
+    border-color: #60a5fa;
+  }
+  .or {
+    color: #8a8a96;
+  }
+  .holding {
+    outline: 2px dashed #60a5fa;
+    outline-offset: -6px;
+  }
+  .drop {
+    position: absolute;
+    inset: 0;
     display: grid;
     place-items: center;
-    height: 100%;
-  }
-  h1 {
-    font-size: 1.25rem;
-    font-weight: 500;
-    opacity: 0.6;
+    font-size: 20px;
+    background: #1b1b1fcc;
+    pointer-events: none;
   }
 </style>
