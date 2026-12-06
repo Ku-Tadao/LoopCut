@@ -30,6 +30,23 @@ loopcut --version
 loopcut --help
 ```
 
+The command line edits the Project file (`demo.mp4.loopcut.json`, beside the Source). Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
+
+Width and fps are whole numbers (so 29.97 fps cannot be set). A Source must have moving picture: a still image, or audio with cover art, is refused.
+
+```sh
+loopcut init demo.mp4                                   # create the Project
+loopcut info demo.mp4                                   # length, upright picture size, frame rate, sound
+loopcut show demo.mp4                                   # the Project and those facts
+loopcut clip add demo.mp4 --in 5 --out 9.25 --name intro
+loopcut clip set demo.mp4 c1 --out 9.5 --no-export      # also --in, --name, --export
+loopcut clip rm demo.mp4 c1
+loopcut bookmark add demo.mp4 --at 14 --name "look here"   # also: bookmark set, bookmark rm
+loopcut settings set demo.mp4 --format webp --width 320 --crop 0.1,0.2,0.8,0.4
+loopcut settings set demo.mp4 --clip c1 --no-crop       # this Clip's own Export settings
+loopcut settings set demo.mp4 --clip c1 --reset crop    # back to the Project's
+```
+
 On Windows the release binary is a GUI program that attaches to the terminal that started it, so its output shows up in the terminal. `cmd` and PowerShell return the prompt before it finishes, though, and do not set the exit code: in scripts use `Start-Process -Wait`, pipe the output (`loopcut export ... | Out-String`), or use Git Bash.
 
 ### Where FFmpeg is found

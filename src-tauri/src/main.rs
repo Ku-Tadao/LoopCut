@@ -2,19 +2,17 @@
 // command line its output back when it is run from a terminal.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use clap::Parser;
-
-/// Cut sections out of a video and export them as GIF, WebP, WebM or MP4.
-#[derive(Parser)]
-#[command(bin_name = "loopcut", version, about)]
-struct Cli {}
+mod cli;
 
 fn main() {
     // Any argument means the command line: parse before Tauri exists so `--help`, `--version`
     // and bad arguments print and exit without opening a window.
     if std::env::args_os().len() > 1 {
         console::attach();
-        Cli::parse();
+        let cli = cli::parse();
+        if let Some(command) = cli.command {
+            std::process::exit(cli::run(command, cli.json));
+        }
     }
     tauri::Builder::default()
         .run(tauri::generate_context!())

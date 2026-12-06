@@ -31,7 +31,7 @@ fn help_describes_the_program_and_exits_zero() {
     assert!(out.status.success());
     let stdout = text(&out.stdout);
     assert!(stdout.contains("GIF, WebP, WebM or MP4"), "{stdout}");
-    assert!(stdout.contains("Usage: loopcut\n"), "{stdout}"); // not "loopcut.exe"
+    assert!(stdout.contains("Usage: loopcut "), "{stdout}"); // not "loopcut.exe"
 }
 
 #[test]

@@ -1877,6 +1877,8 @@ name = "loopcut"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "loopcut-core",
+ "serde_json",
  "tauri",
  "tauri-build",
  "windows-sys 0.101.0",
@@ -1885,6 +1887,10 @@ dependencies = [
 [[package]]
 name = "loopcut-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "markup5ever"

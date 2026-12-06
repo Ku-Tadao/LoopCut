@@ -73,7 +73,7 @@ async function cachedArchive({ url, sha256: expected }) {
 }
 
 // bsdtar reads zip files. On Windows use the one Windows ships: Git Bash's GNU tar cannot.
-const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe') : 'tar'
+const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
 
 await mkdir(binaries, { recursive: true })
 for (const archive of archives) {
