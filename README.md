@@ -45,7 +45,11 @@ loopcut bookmark add demo.mp4 --at 14 --name "look here"   # also: bookmark set,
 loopcut settings set demo.mp4 --format webp --width 320 --crop 0.1,0.2,0.8,0.4
 loopcut settings set demo.mp4 --clip c1 --no-crop       # this Clip's own Export settings
 loopcut settings set demo.mp4 --clip c1 --reset crop    # back to the Project's
+loopcut export demo.mp4                                 # every Clip whose export is on
+loopcut export demo.mp4 --clip c1 --format mp4 --width 720 --audio --out clips/
 ```
+
+`export` writes one file per Clip as `<source stem>-<clip name>.<ext>` beside the Source (or in `--out`, made if missing); a name already taken gets `-2`, `-3`, and nothing is ever overwritten. It re-encodes, so a file starts and ends on the Clip's In point and Out point. `--format`, `--width`, `--fps`, `--audio` / `--no-audio` and `--crop` / `--no-crop` apply to this run only, replace the Clip's and the Project's settings, and leave the Project file alone. Width is never larger than the cropped picture and fps never above the Source's (GIF stops at 50). Sound is kept only in WebM and MP4, when it is on and the Source has it. Ctrl-C cancels and removes the unfinished file. The Size target is not applied yet.
 
 On Windows the release binary is a GUI program that attaches to the terminal that started it, so its output shows up in the terminal. `cmd` and PowerShell return the prompt before it finishes, though, and do not set the exit code: in scripts use `Start-Process -Wait`, pipe the output (`loopcut export ... | Out-String`), or use Git Bash.
 
@@ -57,7 +61,7 @@ LoopCut looks for `ffmpeg` and `ffprobe` in the folder named by the `LOOPCUT_FFM
 
 | Path | What |
 | --- | --- |
-| `crates/loopcut-core` | Core library: finding FFmpeg now; the Project model and rendering to come |
+| `crates/loopcut-core` | Core library: the Project model, FFmpeg discovery, Source facts and Export |
 | `src-tauri` | The `loopcut` binary: command line and Tauri window |
 | `ui` | The frontend: Svelte 5, Vite, TypeScript |
 | `scripts/fetch-ffmpeg.mjs` | Downloads and verifies the pinned FFmpeg |
