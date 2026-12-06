@@ -263,6 +263,8 @@ fn a_clip_marked_on_the_copy_exports_that_part_of_the_original() {
     make(&source, &copy).unwrap();
 
     // The user watches the copy and marks 1 s to 2 s on it.
+    // A project outlives the folder of its video: drop what an earlier run left for this path.
+    let _ = std::fs::remove_file(project::project_path(&source));
     let mut loaded = project::create(&source).unwrap();
     loaded
         .project

@@ -1,7 +1,18 @@
 LoopCut for Windows 11 and Apple Silicon Macs. Each download has FFmpeg inside, so there is nothing else to install.
 
-- **Windows:** run `LoopCut_*_x64-setup.exe`. It installs for your user only, into `%LOCALAPPDATA%\LoopCut`.
-- **Mac:** open `LoopCut_*_aarch64.dmg` and drag LoopCut to Applications. The app is not notarized, so macOS blocks the first launch: see "First launch on a Mac" in the [README](https://github.com/Ku-Tadao/LoopCut#install).
+## Install
+
+- **Windows:** download and run `LoopCut_*_x64-setup.exe`. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. It installs for your user only, into `%LOCALAPPDATA%\LoopCut`.
+- **Mac (Apple Silicon):** open `LoopCut_*_aarch64.dmg` and drag LoopCut to Applications. The app is not notarized, so macOS blocks the first launch: open **System Settings**, **Privacy & Security**, and click **Open Anyway**. The steps are in the [README](https://github.com/Ku-Tadao/LoopCut#install-on-a-mac).
+
+Installing over an older version keeps your projects.
+
+## New in 0.2
+
+- A new look for the window, with a filmstrip of the video on the timeline and a thumbnail for every clip.
+- The start screen lists your recent projects. Click the LoopCut mark at the top left to switch between them.
+- Right-click a clip or bookmark to remove it.
+- Projects are kept in LoopCut's own folder (`%APPDATA%\LoopCut\projects`, or `~/Library/Application Support/LoopCut/projects` on a Mac) and no longer beside the video. A project from 0.1 is moved there the first time its video is opened.
 
 LoopCut runs only on your machine and makes no network calls.
 

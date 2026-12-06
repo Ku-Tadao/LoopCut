@@ -234,7 +234,7 @@ impl LoopCut {
     }
 
     #[tool(
-        description = "Create the project for a source video, beside it. Refuses if one exists. Takes the source video (or its project file's path). Returns the project and the facts of the source."
+        description = "Create the project for a source video. Refuses if one exists. Takes the source video (or its project file's path). Returns the project and the facts of the source."
     )]
     fn create_project(&self, Parameters(a): Parameters<PathArg>) -> Reply {
         let loaded = project::create(Path::new(&a.path)).map_err(|e| e.0)?;
@@ -414,6 +414,6 @@ fn run_export(a: ExportArgs, cancel: &AtomicBool) -> Reply {
 
 #[tool_handler(
     name = "loopcut",
-    instructions = "LoopCut cuts clips out of one source video and exports each as a GIF, WebP, WebM or MP4. A project is the clips, bookmarks and export settings of one source, kept in a file beside it. Every tool but list_recent_projects takes the project file's path or the source's. You see the project and facts about the source (length, picture size, frame rate, whether it has sound), never the picture or the sound. Times are seconds from the start of the source."
+    instructions = "LoopCut cuts clips out of one source video and exports each as a GIF, WebP, WebM or MP4. A project is the clips, bookmarks and export settings of one source, kept as a JSON file in LoopCut's own folder; the path of that file is in every answer. Every tool but list_recent_projects takes the project file's path or the source's. You see the project and facts about the source (length, picture size, frame rate, whether it has sound), never the picture or the sound. Times are seconds from the start of the source."
 )]
 impl rmcp::ServerHandler for LoopCut {}

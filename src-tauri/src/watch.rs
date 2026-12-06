@@ -92,6 +92,8 @@ mod tests {
             .output()
             .unwrap();
             assert!(out.status.success());
+            // A project outlives the folder of its video: drop what an earlier run left for this path.
+            let _ = std::fs::remove_file(project::project_path(&source));
             let loaded = project::create(&source).unwrap();
             let (send, reports) = channel();
             let _watching = watch(&loaded, move |r| {

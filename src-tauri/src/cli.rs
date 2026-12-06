@@ -31,7 +31,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Create the project for a source video, beside it.
+    /// Create the project for a source video, in LoopCut's projects folder.
     Init { source: PathBuf },
     /// Print a project and the facts of its source.
     Show { path: PathBuf },

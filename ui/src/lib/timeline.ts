@@ -23,8 +23,8 @@ export type Hit = { kind: 'bookmark' | 'clip'; id: string } | { kind: 'empty' }
 /** The closest zoom: this many seconds across the whole timeline. */
 export const MIN_SPAN = 0.2
 /** The track's height, and where clips sit in it: below the ruler, above a margin. */
-export const TRACK_HEIGHT = 84
-export const CLIP_TOP = 26
+export const TRACK_HEIGHT = 104
+export const CLIP_TOP = 30
 export const CLIP_MARGIN = 8
 /** How far (px) from a bookmark or clip a pointer still counts as on it. */
 export const HIT_SLOP = 4

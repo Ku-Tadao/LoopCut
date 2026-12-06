@@ -54,6 +54,23 @@ fn start_path(start: State<StartPath>) -> Option<PathBuf> {
     start.0.clone()
 }
 
+/// A project in the window's list of recent ones: its file, and the video it is for.
+#[derive(Serialize)]
+struct Recent {
+    path: PathBuf,
+    source: PathBuf,
+}
+
+/// The projects opened lately, most recent first. One whose file cannot be read is left out.
+#[tauri::command]
+fn recent_projects() -> Vec<Recent> {
+    let paths = recents::default_file().map(|file| recents::list(&file)).unwrap_or_default();
+    paths
+        .into_iter()
+        .filter_map(|path| Some(Recent { source: project::source_of(&path)?, path }))
+        .collect()
+}
+
 /// Lets the webview play `source`. It may only play files granted at run time, never a whole folder.
 pub(crate) fn grant(app: &AppHandle, source: &Path) -> Result<(), String> {
     app.asset_protocol_scope().allow_file(source).map_err(|e| e.to_string())
@@ -67,7 +84,13 @@ fn open_source(
     watcher: State<Watcher>,
     path: PathBuf,
 ) -> Result<Opened, String> {
-    let path = std::path::absolute(&path).map_err(|e| e.to_string())?;
+    let mut path = std::path::absolute(&path).map_err(|e| e.to_string())?;
+    // A project still kept beside its video is opened by the video, which moves it to the
+    // projects folder.
+    let moved_in = project::folder().is_some_and(|folder| path.parent() == Some(&folder));
+    if path.to_string_lossy().ends_with(project::FILE_SUFFIX) && !moved_in {
+        path = project::source_of(&path).unwrap_or(path);
+    }
     let loaded = project::open_or_create(&path).map_err(|e| e.to_string())?;
     let loaded_now = loaded.clone();
     edit::remember(&loaded_now);
@@ -106,6 +129,7 @@ pub fn run(start: Option<PathBuf>) {
         .invoke_handler(tauri::generate_handler![
             start_path,
             open_source,
+            recent_projects,
             preview::make_preview,
             preview::discard_preview,
             edit::add_clip,

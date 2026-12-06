@@ -2,3 +2,6 @@
 # live elsewhere, so point them at it; an LOOPCUT_FFMPEG_DIR set in the shell still wins.
 [env]
 LOOPCUT_FFMPEG_DIR = { value = "target/debug", relative = true }
+# Tests make projects; keep them out of the developer's own data folder. `cargo run` uses this
+# folder too, the built app does not.
+LOOPCUT_DATA_DIR = { value = "target/test-data", relative = true }

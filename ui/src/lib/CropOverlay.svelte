@@ -46,7 +46,9 @@
       style:top="{shown.y * 100}%"
       style:width="{shown.w * 100}%"
       style:height="{shown.h * 100}%"
-    ></div>
+    >
+      <i></i><i></i><i></i><i></i>
+    </div>
   {/if}
 </div>
 {#if crop.drawing}
@@ -59,20 +61,63 @@
   >
     <span>Drag on the picture to crop · Esc cancels</span>
   </div>
+{:else if shown}
+  <div class="chip">Crop <b>{Math.round(shown.w * 100)}% × {Math.round(shown.h * 100)}%</b></div>
 {/if}
 
 <style>
   .picture {
     position: absolute;
     overflow: hidden;
+    border-radius: 4px;
+    /* Lifts the picture off the stage; a ring, because a dark recording has no edge of its own. */
+    box-shadow:
+      0 0 0 1px #ffffff14,
+      0 24px 70px #000b;
     pointer-events: none;
   }
   .box {
     position: absolute;
-    box-sizing: border-box;
-    border: 2px solid #f59e0b;
+    border-radius: 2px;
+    outline: 1.5px solid var(--ac);
     /* Dims what the export leaves out; the picture's own edge clips it. */
     box-shadow: 0 0 0 9999px #000a;
+    /* Thirds, to line the crop up by. */
+    background:
+      linear-gradient(#fff5, #fff5) 33.3% 0 / 1px 100% no-repeat,
+      linear-gradient(#fff5, #fff5) 66.6% 0 / 1px 100% no-repeat,
+      linear-gradient(#fff5, #fff5) 0 33.3% / 100% 1px no-repeat,
+      linear-gradient(#fff5, #fff5) 0 66.6% / 100% 1px no-repeat;
+  }
+  .box i {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border: 3px solid var(--ac);
+  }
+  .box i:nth-child(1) {
+    left: -3px;
+    top: -3px;
+    border-right: 0;
+    border-bottom: 0;
+  }
+  .box i:nth-child(2) {
+    right: -3px;
+    top: -3px;
+    border-left: 0;
+    border-bottom: 0;
+  }
+  .box i:nth-child(3) {
+    left: -3px;
+    bottom: -3px;
+    border-right: 0;
+    border-top: 0;
+  }
+  .box i:nth-child(4) {
+    right: -3px;
+    bottom: -3px;
+    border-left: 0;
+    border-top: 0;
   }
   .capture {
     position: absolute;
@@ -80,15 +125,31 @@
     cursor: crosshair;
     touch-action: none;
   }
-  .capture span {
+  .capture span,
+  .chip {
     position: absolute;
-    top: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--ln2);
+    border-radius: var(--rad-s);
+    background: #000a;
+    backdrop-filter: blur(10px);
+    font: 11px var(--num);
+    color: var(--mu);
+    pointer-events: none;
+  }
+  .capture span {
+    top: 0;
     left: 50%;
     transform: translateX(-50%);
-    padding: 2px 10px;
-    font-size: 12px;
-    background: #000b;
-    border-radius: 4px;
-    pointer-events: none;
+    color: var(--tx);
+    white-space: nowrap;
+  }
+  .chip {
+    right: 0;
+    bottom: 0;
+  }
+  .chip b {
+    color: var(--tx);
+    font-weight: 500;
   }
 </style>

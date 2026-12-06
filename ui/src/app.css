@@ -1,0 +1,205 @@
+/* The window's look: colours, type and the few controls every part shares. */
+
+:root {
+  --bg: #0f1012;
+  --p: #17191c;
+  --r: #212428;
+  --r2: #2a2e33;
+  --ln: #ffffff12;
+  --ln2: #ffffff1f;
+  --tx: #f1f2f4;
+  --mu: #8d939b;
+  --ac: #ffb224;
+  --ink: #1c1300;
+  --mark: #ff5d73;
+  --panel: linear-gradient(#1a1c20, #16181b);
+  --hi: inset 0 1px 0 #ffffff0d;
+  --stage: radial-gradient(900px 600px at 50% 40%, #1b1d21, #0b0c0d);
+  --rad: 5px;
+  --rad-s: 3px;
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --num: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--tx);
+  font: 13px/1.35 var(--ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--ac);
+  outline-offset: 1px;
+}
+
+/* A button that is only an icon. */
+.ib {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rad-s);
+  background: none;
+  color: var(--mu);
+  transition:
+    background 0.12s,
+    color 0.12s,
+    transform 0.08s;
+}
+.ib:not(:disabled):hover {
+  background: var(--r);
+  color: var(--tx);
+}
+.ib:not(:disabled):active {
+  transform: scale(0.94);
+}
+.ib.on {
+  background: var(--ac);
+  color: var(--ink);
+}
+
+/* A quiet button with words on it. */
+.btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--ln2);
+  border-radius: var(--rad-s);
+  background: var(--r);
+  font-weight: 600;
+  font-size: 12px;
+  transition:
+    background 0.12s,
+    transform 0.08s;
+}
+.btn:not(:disabled):hover {
+  background: var(--r2);
+}
+.btn:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* The one loud button: the accent, for the thing the window is for. */
+.go {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--rad-s);
+  background: var(--ac);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 0 24px -4px var(--ac);
+  transition:
+    filter 0.12s,
+    transform 0.08s;
+}
+.go:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+.go:not(:disabled):active {
+  transform: translateY(1px);
+}
+.go:disabled {
+  box-shadow: none;
+}
+.go kbd {
+  font: 600 10px var(--num);
+  opacity: 0.6;
+  margin-left: 4px;
+}
+
+/* A text or number field. */
+.field {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ln);
+  border-radius: var(--rad-s);
+  background: var(--bg);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.field:hover {
+  border-color: var(--ln2);
+}
+.field:focus {
+  outline: 0;
+  border-color: var(--ac);
+}
+.field:disabled {
+  opacity: 0.4;
+}
+
+input[type='checkbox'] {
+  accent-color: var(--ac);
+  margin: 0;
+}
+
+/* The small capitals over each part of the side panel. */
+.heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+  font: 600 10.5px var(--ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mu);
+}
+.heading span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0;
+  text-transform: none;
+  font: 11px var(--num);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--r2);
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background-clip: content-box;
+}

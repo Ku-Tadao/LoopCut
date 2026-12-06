@@ -40,7 +40,8 @@
   })
 </script>
 
-<div class="stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
+<div class="stage">
+ <div class="frame" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
   <!-- Rotation is applied by the webview, so a phone recording stands upright. -->
   <!-- svelte-ignore a11y_media_has_caption -->
   <video
@@ -59,22 +60,29 @@
   {#if preview.preparingFor}
     <div class="preparing" role="status">Preparing preview…</div>
   {/if}
+ </div>
 </div>
 
 <style>
   .stage {
-    position: relative;
     min-height: 0;
     min-width: 0;
+    padding: 22px;
     overflow: hidden;
-    background: #000;
+    background: var(--stage);
+  }
+  .frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
   }
   .preparing {
     position: absolute;
     inset: 0;
     display: grid;
     place-items: center;
-    background: #000c;
+    color: var(--mu);
+    background: #0b0c0dcc;
   }
   video {
     /* Fill the stage whatever the picture's shape; object-fit keeps it whole. A tall vertical

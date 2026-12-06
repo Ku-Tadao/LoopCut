@@ -76,6 +76,15 @@ export const startPath = () => invoke<string | null>('start_path')
 /** Opens a source or a project file, creating the project if there is none. Rejects with a message. */
 export const openSource = (path: string) => invoke<Opened>('open_source', { path })
 
+/** A project opened lately: its file, and the video it is for. */
+export interface Recent {
+  path: string
+  source: string
+}
+
+/** The projects opened lately, most recent first; those that are gone are left out. */
+export const recentProjects = () => invoke<Recent[]>('recent_projects')
+
 // Edits. Each is one core operation on the project file, written at once; each answers with the
 // project as saved, or rejects with the rule that refused it.
 

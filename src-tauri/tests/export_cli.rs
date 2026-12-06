@@ -167,6 +167,8 @@ fn workspace(fixture: &Path) -> (TempDir, String) {
     let dir = TempDir::new();
     let source = dir.path().join("demo.mp4");
     fs::copy(fixture, &source).unwrap();
+    // A project outlives the folder of its video: drop what an earlier run left for this path.
+    let _ = std::fs::remove_file(loopcut_core::project::project_path(&source));
     let source = source.to_str().unwrap().to_string();
     ok(&["init", &source]);
     (dir, source)
@@ -431,7 +433,7 @@ fn one_run_overrides_beat_the_project_and_the_clip_and_leave_the_project_file_al
         "--crop",
         "0,0,0.5,0.5",
     ]);
-    let project = format!("{source}.loopcut.json");
+    let project = loopcut_core::project::project_path(Path::new(&source));
     let before = fs::read(&project).unwrap();
     let out = dir.path().join("elsewhere");
     ok(&[
@@ -613,7 +615,7 @@ fn a_clip_that_already_fits_is_encoded_once_at_full_quality() {
 fn a_clip_that_cannot_fit_fails_naming_the_clip_and_the_target_and_leaves_no_file() {
     let (dir, source) = workspace(&fixtures().busy);
     add_clip(&source, "hopeless", "0", "1.5");
-    let project = format!("{source}.loopcut.json");
+    let project = loopcut_core::project::project_path(Path::new(&source));
     let before = fs::read(&project).unwrap();
     for format in ["gif", "webp", "webm", "mp4"] {
         let why = refused(&[

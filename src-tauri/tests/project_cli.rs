@@ -174,6 +174,8 @@ impl Sandbox {
         let dir = TempDir::new();
         let copy = dir.path().join("demo.mp4");
         fs::copy(source, &copy).unwrap();
+        // A project outlives the folder of its video: drop what an earlier run left for this path.
+        let _ = std::fs::remove_file(loopcut_core::project::project_path(&copy));
         Sandbox { dir, source: copy }
     }
     fn new() -> Sandbox {
@@ -189,7 +191,21 @@ impl Sandbox {
         self.source.to_str().unwrap()
     }
     fn project_path(&self) -> PathBuf {
-        self.dir.path().join("demo.mp4.loopcut.json")
+        loopcut_core::project::project_path(&self.source)
+    }
+    /// Puts `text` where the project is kept, its `"demo.mp4"` made the source's full path as a
+    /// project there has it.
+    fn plant(&self, text: &str) {
+        let path = self.project_path();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let source = serde_json::to_string(self.source_arg()).unwrap();
+        fs::write(path, text.replace("\"demo.mp4\"", &source)).unwrap();
+    }
+    fn planted(&self) -> String {
+        let source = serde_json::to_string(self.source_arg()).unwrap();
+        fs::read_to_string(self.project_path())
+            .unwrap()
+            .replace(&source, "\"demo.mp4\"")
     }
     fn project_arg(&self) -> String {
         self.project_path().to_str().unwrap().to_string()
@@ -264,13 +280,14 @@ fn default_settings() -> Value {
 // ---- init -----------------------------------------------------------------------------------
 
 #[test]
-fn init_writes_the_project_file_beside_the_source_with_the_defaults() {
+fn init_writes_the_project_file_in_the_projects_folder_with_the_defaults() {
     let s = Sandbox::new();
     s.ok(&["init", s.source_arg()]);
     assert_eq!(
         s.project(),
-        json!({ "version": 1, "source": "demo.mp4", "settings": default_settings(), "clips": [], "bookmarks": [] })
+        json!({ "version": 1, "source": s.source_arg(), "settings": default_settings(), "clips": [], "bookmarks": [] })
     );
+    assert!(!project_beside(&s.source).exists(), "nothing beside the video");
     let text = fs::read_to_string(s.project_path()).unwrap();
     assert!(
         text.contains("\n  \"source\""),
@@ -299,11 +316,14 @@ fn init_on_a_file_that_is_not_a_video_is_refused_and_writes_nothing() {
 #[test]
 fn init_takes_the_project_path_too_and_the_hint_for_a_missing_project_works_as_typed() {
     let s = Sandbox::new();
-    let hint = s.refused_with_hint(&["show", &s.project_arg()]);
+    // A project file named outright is made at that very place, for the video beside it.
+    let beside = project_beside(&s.source);
+    let hint = s.refused_with_hint(&["show", beside.to_str().unwrap()]);
     assert!(hint.starts_with("loopcut init "), "{hint}");
     let init: Vec<&str> = hint.split_whitespace().skip(1).collect();
     s.ok(&init);
-    assert_eq!(s.project()["source"], "demo.mp4");
+    let made: Value = serde_json::from_slice(&fs::read(&beside).unwrap()).unwrap();
+    assert_eq!(made["source"], "demo.mp4");
 }
 
 #[test]
@@ -886,7 +906,15 @@ fn a_successful_write_leaves_no_temporary_file_behind() {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, ["demo.mp4", "demo.mp4.loopcut.json"]);
+    assert_eq!(names, ["demo.mp4"]);
+    let project = s.project_path();
+    let mine = project.file_name().unwrap().to_str().unwrap();
+    let left: Vec<_> = fs::read_dir(project.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains(mine))
+        .collect();
+    assert_eq!(left, [mine]);
 }
 
 // ---- damaged and newer project files --------------------------------------------------------
@@ -894,11 +922,7 @@ fn a_successful_write_leaves_no_temporary_file_behind() {
 #[test]
 fn a_project_file_with_a_newer_version_is_reported_and_never_rewritten() {
     let s = Sandbox::new();
-    fs::write(
-        s.project_path(),
-        r#"{ "version": 2, "source": "demo.mp4", "future": true }"#,
-    )
-    .unwrap();
+    s.plant(r#"{ "version": 2, "source": "demo.mp4", "future": true }"#);
     for args in [
         vec!["show", s.source_arg()],
         vec!["clip", "add", s.source_arg(), "--in", "1", "--out", "2"],
@@ -916,9 +940,9 @@ fn a_project_file_that_is_not_valid_is_reported_and_never_rewritten() {
         r#"{ "version": 1, "source": "demo.mp4" }"#.to_string(), // fields missing
         r#"{ "version": 1, "source": "demo.mp4", "settings": {"format":"gif","width":480,"fps":15,"sizeTargetMb":10.0,"audio":false,"crop":null}, "clips": [{"id":"c1","name":"x","in":4,"out":9,"export":true}], "bookmarks": [] }"#.to_string(), // out past the end
     ] {
-        fs::write(s.project_path(), &broken).unwrap();
-        s.refused(&["clip", "add", s.source_arg(), "--in", "1", "--out", "2"], "demo.mp4.loopcut.json");
-        assert_eq!(fs::read_to_string(s.project_path()).unwrap(), broken);
+        s.plant(&broken);
+        s.refused(&["clip", "add", s.source_arg(), "--in", "1", "--out", "2"], ".loopcut.json");
+        assert_eq!(s.planted(), broken);
     }
 }
 
@@ -926,7 +950,7 @@ fn a_project_file_that_is_not_valid_is_reported_and_never_rewritten() {
 fn a_project_file_whose_clip_lies_past_the_end_of_the_source_names_the_rule() {
     let s = Sandbox::new();
     let broken = r#"{ "version": 1, "source": "demo.mp4", "settings": {"format":"gif","width":480,"fps":15,"sizeTargetMb":10.0,"audio":false,"crop":null}, "clips": [{"id":"c1","name":"x","in":4,"out":9,"export":true}], "bookmarks": [] }"#;
-    fs::write(s.project_path(), broken).unwrap();
+    s.plant(broken);
     s.refused(&["show", s.source_arg()], "0 <= in < out <= source length");
 }
 
