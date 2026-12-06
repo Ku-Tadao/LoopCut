@@ -553,6 +553,15 @@ pub fn create(arg: &Path) -> Result<Loaded> {
     })
 }
 
+/// What opening a source in the window does: the project if there is one, else a new one.
+pub fn open_or_create(arg: &Path) -> Result<Loaded> {
+    if project_path(arg).exists() {
+        open(arg)
+    } else {
+        create(arg)
+    }
+}
+
 /// Reads and checks the project for `arg` and probes its source.
 pub fn open(arg: &Path) -> Result<Loaded> {
     let path = project_path(arg);
