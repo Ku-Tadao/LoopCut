@@ -127,6 +127,8 @@ mod tests {
     #[test]
     fn other_files_in_the_folder_are_not_reported() {
         let w = Watched::new("other");
+        // macOS replays the events of creating the project, just before watching began.
+        while w.reports.recv_timeout(Duration::from_millis(500)).is_ok() {}
         std::fs::write(w.folder.join("notes.txt"), "hello").unwrap();
         assert!(w.report_where(|_| true).is_none());
     }
