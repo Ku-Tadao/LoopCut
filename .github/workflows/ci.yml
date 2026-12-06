@@ -53,7 +53,7 @@ jobs:
       # program whose output reaches a terminal or pipe via console::attach.
       - name: CLI tests on the release exe
         if: runner.os == 'Windows'
-        run: cargo test --release -p loopcut --test cli --test project_cli --test export_cli
+        run: cargo test --release -p loopcut --test cli --test project_cli --test export_cli --test mcp
 
   # The installer and the disk image, built and checked on every pull request.
   package:

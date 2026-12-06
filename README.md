@@ -4,7 +4,7 @@ LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Op
 
 The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
 
-**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it (through a small temporary preview copy, made with FFmpeg and deleted when you are done, if the window cannot decode the Source itself), and shows its Clips and Bookmarks on a zoomable timeline (editing them in the window is next); the command line edits the Project. Installers are built on every pull request and attached to each tagged pre-release (see Install).
+**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it (through a small temporary preview copy, made with FFmpeg and deleted when you are done, if the window cannot decode the Source itself), and shows its Clips and Bookmarks on a zoomable timeline (editing them in the window is next); the command line edits the Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
 
 ## Install
 
@@ -87,6 +87,8 @@ loopcut settings set demo.mp4 --clip c1 --reset crop    # back to the Project's
 loopcut settings set demo.mp4 --size-target 5           # in MB; --no-size-target clears it, --reset size-target gives back 10
 loopcut export demo.mp4                                 # every Clip whose export is on
 loopcut export demo.mp4 --clip c1 --format mp4 --width 720 --audio --out clips/
+loopcut recents                                         # projects opened lately, newest first
+loopcut mcp                                             # the MCP server, see below
 ```
 
 `export` writes one file per Clip as `<source stem>-<clip name>.<ext>` beside the Source (or in `--out`, made if missing); a name already taken gets `-2`, `-3`, and nothing is ever overwritten. It re-encodes, so a file starts and ends on the Clip's In point and Out point. `--format`, `--width`, `--fps`, `--size-target` / `--no-size-target`, `--audio` / `--no-audio` and `--crop` / `--no-crop` apply to this run only, replace the Clip's and the Project's settings, and leave the Project file alone. Width is never larger than the cropped picture and fps never above the Source's (its fastest rate, if it is variable; GIF stops at 50). Sound is kept only in WebM and MP4, when it is on and the Source has it. If a Clip fails or the export is cancelled (Ctrl-C in a terminal), FFmpeg is stopped and the unfinished file removed; files of Clips finished before that stay, and `--json` still lists them on stdout before the error. The Ctrl-C hookup itself has no automated test.
@@ -99,7 +101,59 @@ A new Project has a Size target of 10 MB (1 MB is 1,000,000 bytes), which can be
 
 At most six encodes are made per Clip. The text output prints a line for each retry with the settings tried, and `--json` reports, for each file, its `bytes`, the number of `attempts` and the `encode` settings that produced it. The Size target is a limit and not an aim: a Clip may come out well under it, and a hard-to-compress WebM can need several tries.
 
+Every command that opens a Project (and every MCP tool) puts it on the recents list, a small JSON file in your app-data folder (`%APPDATA%\LoopCut\recents.json` on Windows, `~/Library/Application Support/LoopCut/recents.json` on macOS; the folder named by `LOOPCUT_DATA_DIR` instead, if set). It keeps the newest 20 and `recents` leaves out Projects whose file is gone.
+
 On Windows the release binary is a GUI program that attaches to the terminal that started it, so its output shows up in the terminal. `cmd` and PowerShell return the prompt before it finishes, though, and do not set the exit code: in scripts use `Start-Process -Wait`, pipe the output (`loopcut export ... | Out-String`), or use Git Bash.
+
+### Agents: the MCP server
+
+`loopcut mcp` is an [MCP](https://modelcontextprotocol.io) server on stdin and stdout, so an Agent in Claude Desktop or Claude Code can read and edit a Project, and the open window shows the change. It is the same binary as the window and the command line, so use its full path (see Where the binary is). Every tool but `list_recent_projects` takes the path of the Project file or of the Source.
+
+| Tool | What |
+| --- | --- |
+| `list_recent_projects` | the recents list |
+| `create_project` | a Project for a Source |
+| `read_project` | the Project and the facts of its Source (length, upright picture size, frame rate, sound) |
+| `add_clip`, `set_clip`, `remove_clip` | Clips |
+| `add_bookmark`, `set_bookmark`, `remove_bookmark` | Bookmarks |
+| `set_export_settings` | format, width, fps, size target, sound and Crop, for the Project or one Clip |
+| `export` | Export every Clip whose export is on, or one Clip |
+
+Tools that change a Project answer with the changed Project (and the id of a new Clip or Bookmark). A refused change comes back as an error that names the rule, and the file is left as it was. An Agent never receives picture, sound, thumbnails, waveforms or transcripts, and the server makes no network calls. If the client cancels an `export` or goes away, FFmpeg is stopped and the unfinished file removed.
+
+**Claude Desktop.** Add the server to `claude_desktop_config.json` (Settings > Developer > Edit Config) and restart Claude Desktop. The file is `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS. Use your own user name in the Windows path:
+
+```json
+{
+  "mcpServers": {
+    "loopcut": {
+      "command": "C:\\Users\\you\\AppData\\Local\\LoopCut\\loopcut.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+```json
+{
+  "mcpServers": {
+    "loopcut": {
+      "command": "/Applications/LoopCut.app/Contents/MacOS/loopcut",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Claude Code.** Add it once from a terminal (add `--scope user` to have it in every folder):
+
+```sh
+# Windows (PowerShell)
+claude mcp add loopcut -- "$env:LOCALAPPDATA\LoopCut\loopcut.exe" mcp
+
+# macOS
+claude mcp add loopcut -- /Applications/LoopCut.app/Contents/MacOS/loopcut mcp
+```
 
 ### Where FFmpeg is found
 

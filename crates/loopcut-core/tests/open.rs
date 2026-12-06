@@ -15,11 +15,23 @@ fn folder(label: &str) -> PathBuf {
 
 fn make_video(path: &Path) {
     let out = Command::new(find_tool("ffmpeg").expect("run `node scripts/fetch-ffmpeg.mjs`"))
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=2"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x120:rate=30:duration=2",
+        ])
         .arg(path)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -37,7 +49,10 @@ fn a_source_without_a_project_gets_one_and_a_source_with_one_keeps_its_clips() {
     project::update(&source, |p| Ok(p.add_clip(None, 0.5, 1.5, true))).unwrap();
     // By the source, then by the project file: the same project, edit intact.
     for arg in [source.clone(), first.path.clone()] {
-        assert_eq!(project::open_or_create(&arg).unwrap().project.clips.len(), 1);
+        assert_eq!(
+            project::open_or_create(&arg).unwrap().project.clips.len(),
+            1
+        );
     }
 }
 
@@ -56,7 +71,10 @@ fn a_file_that_is_not_a_video_is_refused_with_a_message_and_leaves_no_project() 
     let text = dir.join("notes.txt");
     std::fs::write(&text, "just words").unwrap();
     let why = project::open_or_create(&text).unwrap_err().to_string();
-    assert!(why.contains("notes.txt") && why.contains("not a video"), "{why}");
+    assert!(
+        why.contains("notes.txt") && why.contains("not a video"),
+        "{why}"
+    );
     assert!(!dir.join(format!("notes.txt{FILE_SUFFIX}")).exists());
 }
 
@@ -67,7 +85,10 @@ fn reloading_picks_up_a_change_made_to_the_file_and_checks_it_like_opening() {
     make_video(&source);
     let opened = project::open_or_create(&source).unwrap();
 
-    project::update(&source, |p| Ok(p.add_clip(Some("new".into()), 0.5, 1.5, true))).unwrap();
+    project::update(&source, |p| {
+        Ok(p.add_clip(Some("new".into()), 0.5, 1.5, true))
+    })
+    .unwrap();
     let again = project::reload(&opened).unwrap();
     assert_eq!(again.project.clips[0].name, "new");
     assert_eq!(again.facts, opened.facts);
@@ -76,7 +97,10 @@ fn reloading_picks_up_a_change_made_to_the_file_and_checks_it_like_opening() {
     let text = std::fs::read_to_string(&opened.path).unwrap();
     std::fs::write(&opened.path, text.replace("\"out\": 1.5", "\"out\": 9.5")).unwrap();
     let why = project::reload(&again).unwrap_err().to_string();
-    assert!(why.contains("not a valid LoopCut project") && why.contains("source length"), "{why}");
+    assert!(
+        why.contains("not a valid LoopCut project") && why.contains("source length"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -85,7 +109,15 @@ fn reloading_a_project_that_now_names_another_source_probes_that_one() {
     let (short, long) = (dir.join("short.mp4"), dir.join("long.mp4"));
     make_video(&short);
     let out = Command::new(find_tool("ffmpeg").unwrap())
-        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=4"])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x120:rate=30:duration=4",
+        ])
         .arg(&long)
         .output()
         .unwrap();
