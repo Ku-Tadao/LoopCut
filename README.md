@@ -1,139 +1,149 @@
 # LoopCut
 
-LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Open one Source video, mark Clips on it, and Export each Clip as its own GIF, WebP, WebM or MP4. Everything runs on your machine: the app makes no network calls and collects nothing, so it is safe for confidential footage.
+Cut the good parts out of a video and save each one as a GIF, WebP, WebM or MP4.
 
-The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
+LoopCut runs entirely on your computer. It never goes online and collects nothing, so it is safe for footage you may not share. It works on Windows 11 and on Apple Silicon Macs.
 
-**Status:** work in progress toward v0.1.0, with every feature in place. The `loopcut` window opens a Source, plays it (through a small temporary preview copy, made with FFmpeg and deleted when you are done, if the window cannot decode the Source itself), lets you draw, drag, nudge, rename and delete Clips and Bookmarks on a zoomable timeline, draw a Crop on the picture, set the Export settings of the Project or of one Clip, and Export one Clip or all of them with a progress bar and a cancel button, with undo (Ctrl/Cmd+Z) for every edit. The command line edits the same Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
+![The LoopCut window: a video with a crop drawn on it, three clips on a filmstrip timeline, and the export settings](docs/screenshot.png)
 
-## Install
+## Download
 
-Download the installer for your system from the [releases](https://github.com/Ku-Tadao/LoopCut/releases) page. FFmpeg is inside, so there is nothing else to install.
+| Your computer | Download |
+| --- | --- |
+| Windows 11 | [LoopCut_0.2.0_x64-setup.exe](https://github.com/Ku-Tadao/LoopCut/releases/download/v0.2.0/LoopCut_0.2.0_x64-setup.exe) |
+| Mac with Apple Silicon (M1 or newer) | [LoopCut_0.2.0_aarch64.dmg](https://github.com/Ku-Tadao/LoopCut/releases/download/v0.2.0/LoopCut_0.2.0_aarch64.dmg) |
 
-### Windows 11
+Everything LoopCut needs is inside the download. Older versions are on the [releases page](https://github.com/Ku-Tadao/LoopCut/releases). Intel Macs are not supported.
 
-Run `LoopCut_<version>_x64-setup.exe`. It installs for your user only (no administrator rights needed), into `%LOCALAPPDATA%\LoopCut`, and adds a Start menu entry. The installer is not code-signed, so Windows SmartScreen may warn about an unknown publisher: choose More info, then Run anyway.
+## Install on Windows
 
-### Mac (Apple Silicon)
+1. Download `LoopCut_0.2.0_x64-setup.exe` from the table above and open it.
+2. Windows may show a blue box saying "Windows protected your PC". Click **More info**, then **Run anyway**. (It appears because the installer is not code-signed.)
+3. Click through the installer. It needs no administrator password and installs only for you.
+4. Open **LoopCut** from the Start menu.
 
-Open `LoopCut_<version>_aarch64.dmg` and drag LoopCut to Applications. Intel Macs are not supported.
+To update, download the newer installer and run it the same way. Your projects are kept.
 
-**First launch on a Mac.** The app is ad-hoc signed but not notarized (notarizing needs a paid Apple developer account), so macOS blocks it the first time:
+## Install on a Mac
 
-1. Open LoopCut from Applications. macOS says it cannot check the app for malicious software. Click Done.
-2. Open System Settings > Privacy & Security, scroll to the Security section and click Open Anyway next to LoopCut. Confirm, and enter your password or use Touch ID if asked.
+1. Download `LoopCut_0.2.0_aarch64.dmg` from the table above and open it.
+2. Drag **LoopCut** onto the **Applications** folder in the window that appears.
+3. Open **LoopCut** from Applications. macOS says it cannot check the app for malicious software. Click **Done**. (It appears because the app is not notarized by Apple.)
+4. Open **System Settings**, go to **Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to LoopCut. Confirm, and enter your password or use Touch ID if asked.
+5. LoopCut opens. From now on it opens like any other app.
 
-After that LoopCut opens normally. Or skip the dialog by clearing the download quarantine flag once, in Terminal:
+If you prefer the Terminal, this one line replaces steps 3 and 4:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/LoopCut.app
 ```
 
-The same step is needed again after you install a new version.
+To update, drag the newer LoopCut onto Applications, replace the old one, and do steps 3 and 4 once more. Your projects are kept.
 
-### Where the binary is (command line and Agents)
+## Your first clip
 
-The installer does not put `loopcut` on your `PATH`. The one binary is both the window and the command line (see Use), so call it by its full path:
+1. Open LoopCut and click **Open video**, or drop a video on the window.
+2. **Drag along the timeline** at the bottom to mark the part you want. That is a clip. Drag its ends to adjust it.
+3. Pick a format in the side panel on the right: **GIF**, **WebP**, **WebM** or **MP4**.
+4. Click **Export** at the top right.
+5. The file appears in the same folder as your video, named `<video>-<clip name>`. **Open folder** in the side panel takes you there.
 
-| System | Path |
+You can make as many clips as you like from one video. Each becomes its own file.
+
+LoopCut saves as you go. There is no Save button, and Ctrl+Z (Cmd+Z on a Mac) undoes any change. Next time, the start screen lists your recent projects, so you carry on where you stopped.
+
+## Using the window
+
+### Clips
+
+| To do this | Do this |
 | --- | --- |
-| Windows | `%LOCALAPPDATA%\LoopCut\loopcut.exe` |
-| macOS | `/Applications/LoopCut.app/Contents/MacOS/loopcut` |
+| Make a clip | Drag on an empty part of the timeline, or press `N` for a one-second clip at the playhead |
+| Change where it starts or ends | Drag an end of the clip, or use the `−0.5 −0.1 +0.1 +0.5` buttons above the timeline |
+| Set the start or end at the playhead | `I` for the start, `O` for the end |
+| Move a clip | Drag its middle |
+| Rename it | Select it and type in the name field at the top of the side panel |
+| Remove it | Right-click it and choose **Remove clip**, or select it and press `Delete` |
+| Leave it out of "export all" | Select it and untick **Export this clip** |
 
-`ffmpeg` and `ffprobe` are in the same folder, and on Windows so is `loopcut-cli.cmd`, the way to run commands from `cmd` or PowerShell (see Use). Give an Agent this full path (or add the folder to your `PATH`, or on macOS `alias loopcut=/Applications/LoopCut.app/Contents/MacOS/loopcut`).
+A selected clip plays in a loop, so you see exactly what the file will contain.
 
-## Build
+### Playing and moving around
 
-You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22, and on Windows the Visual Studio C++ build tools (WebView2 ships with Windows 11) or on macOS the Xcode command line tools.
-
-```sh
-node scripts/fetch-ffmpeg.mjs   # pinned FFmpeg + ffprobe, SHA-256 checked, into src-tauri/binaries/
-npm ci
-npm run build -w ui             # the frontend; the Rust build embeds ui/dist
-cargo build --workspace
-cargo test --workspace
-```
-
-The fetch script must run before any `cargo` command, because the Tauri build fails when the FFmpeg files are missing. Downloads are cached in a per-user folder outside the repo (`%LOCALAPPDATA%\LoopCut` on Windows, `~/Library/Caches/LoopCut` on macOS), so repeat runs and other checkouts do not download again. The pinned version, checksums and download URLs (this repository's mirror first, then the original hosts) are in `scripts/ffmpeg-pins.json`.
-
-To work on the window with live reload run `npm run tauri dev`. To build a release binary at `target/release/loopcut` (`loopcut.exe` on Windows) run `npm run tauri build -- --no-bundle`. A plain `cargo build --release` produces a binary that looks for the dev server instead of its own frontend.
-
-## Use
-
-```sh
-loopcut              # open the window, then pick a video or drop one on it
-loopcut demo.mp4     # open the window on a video (or on its project file); the project is created if there is none
-loopcut --version
-loopcut --help
-```
-
-In the window, open a video with the button, by dropping it on the window, or by naming it on the command line. Space plays and pauses, a click or drag on empty timeline space seeks, `,` and `.` step a frame, the wheel zooms at the cursor and shift+wheel pans. The window follows the Project file: an edit made by the command line or an Agent shows within a second. The Projects you opened lately are remembered (newest first, at most 20) in `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`), or in the folder named by `LOOPCUT_DATA_DIR`.
-
-**Recent projects.** The window starts with a list of the Projects opened lately, most recent first; pick one to go on with it. With a Project open, the LoopCut mark at the top left shows the same list, to switch to another or open another video.
-
-**Remove.** Right-click a Clip or Bookmark, on the timeline or in the side panel, and choose Remove; or select it and press Delete. Undo brings it back.
-
-**Crop.** Press `C`, then drag on the picture. With a Clip selected the Crop is that Clip's own; with nothing selected it is the Project's. The part that stays is drawn on the picture, with the rest dimmed, and the side panel can clear it (and, for a Clip, give back the Project's). Escape cancels a Crop you have not drawn yet.
-
-**Export settings.** The side panel edits the Project's format (GIF, WebP, WebM or MP4), width, frame rate, Size target (or none) and sound, or, with a Clip selected, that Clip's own: each setting shows the value the Clip inherits from the Project and can be changed for the Clip alone, then given back with its `reset` button.
-
-**Export.** `Export all` writes every Clip whose export is on, `Export selected` the selected one, and the Export button at the top, like Ctrl/Cmd+E, does whichever fits (the selected Clip, else all). A bar shows the Clip being encoded and how far it is, and says so when a Size target made it start again. Cancel stops FFmpeg and removes the unfinished file; closing the window does the same. Files go beside the Source, nothing is overwritten, and one Export runs at a time (Clips of an Export run one after another). When it ends the panel lists each file with its size, or the reason it stopped (a Clip that cannot meet the Size target says so), and keeps the files finished before that; `Open folder` shows the first of them in your file browser. Everything the window changes is written to the Project file at once, as with the command line.
-
-A Project is one JSON file, kept in LoopCut's own folder and not beside the video: `%APPDATA%\LoopCut\projects` on Windows, `~/Library/Application Support/LoopCut/projects` on macOS (or `projects` in the folder `LOOPCUT_DATA_DIR` names). It is named after the video plus a mark of the video's folder, and holds the video's full path, so a video that is moved or renamed starts a new Project. A Project file from an older LoopCut, still beside its video, is moved there the first time that video is opened. `loopcut show demo.mp4 --json` prints where a video's Project file is.
-
-The command line edits that Project file. Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
-
-Width and fps are whole numbers (so 29.97 fps cannot be set). A Source must have moving picture: a still image, or audio with cover art, is refused.
-
-```sh
-loopcut init demo.mp4                                   # create the Project
-loopcut info demo.mp4                                   # length, upright picture size, frame rate, sound
-loopcut show demo.mp4                                   # the Project and those facts
-loopcut clip add demo.mp4 --in 5 --out 9.25 --name intro
-loopcut clip set demo.mp4 c1 --out 9.5 --no-export      # also --in, --name, --export
-loopcut clip rm demo.mp4 c1
-loopcut bookmark add demo.mp4 --at 14 --name "look here"   # also: bookmark set, bookmark rm
-loopcut settings set demo.mp4 --format webp --width 320 --crop 0.1,0.2,0.8,0.4
-loopcut settings set demo.mp4 --clip c1 --no-crop       # this Clip's own Export settings
-loopcut settings set demo.mp4 --clip c1 --reset crop    # back to the Project's
-loopcut settings set demo.mp4 --size-target 5           # in MB; --no-size-target clears it, --reset size-target gives back 10
-loopcut export demo.mp4                                 # every Clip whose export is on
-loopcut export demo.mp4 --clip c1 --format mp4 --width 720 --audio --out clips/
-loopcut recents                                         # projects opened lately, newest first
-loopcut mcp                                             # the MCP server, see below
-```
-
-`export` writes one file per Clip as `<source stem>-<clip name>.<ext>` beside the Source (or in `--out`, made if missing); a name already taken gets `-2`, `-3`, and nothing is ever overwritten. It re-encodes, so a file starts and ends on the Clip's In point and Out point. `--format`, `--width`, `--fps`, `--size-target` / `--no-size-target`, `--audio` / `--no-audio` and `--crop` / `--no-crop` apply to this run only, replace the Clip's and the Project's settings, and leave the Project file alone. Width is never larger than the cropped picture and fps never above the Source's (its fastest rate, if it is variable; GIF stops at 50). Sound is kept only in WebM and MP4, when it is on and the Source has it. If a Clip fails or the export is cancelled (Ctrl-C in a terminal), FFmpeg is stopped and the unfinished file removed; files of Clips finished before that stay, and `--json` still lists them on stdout before the error. The Ctrl-C hookup itself has no automated test.
-
-A new Project has a Size target of 10 MB (1 MB is 1,000,000 bytes), which can be changed per Project or per Clip, or cleared (`null` in the file). With one set, every file is at or under it:
-
-- WebM and MP4 are encoded at the normal quality first. If that is over, the Clip is encoded again with a ceiling on the bitrate worked out from the Size target and the Clip's length (leaving room for sound), and each further attempt lowers the ceiling by how far over the last one was. A Clip that fits anyway is encoded once and comes out exactly as it would with no Size target.
-- GIF and WebP are encoded at full quality first. If that is over, they are retried down a fixed ladder of five rungs, each lower than the last: fewer colours (GIF) or lower quality (WebP), then a lower frame rate (15, 12, 10, then 8 fps), then a narrower picture (85, 70, 55, then 40 % of the planned width, but not below 160 px). It stops at the first rung that fits.
-- A Clip that does not fit even on the last attempt fails, with a line that names the Clip and the Size target and says how far over the smallest file was. Its files are removed; Clips finished before it stay. The exit code is 1.
-
-At most six encodes are made per Clip. The text output prints a line for each retry with the settings tried, and `--json` reports, for each file, its `bytes`, the number of `attempts` and the `encode` settings that produced it. The Size target is a limit and not an aim: a Clip may come out well under it, and a hard-to-compress WebM can need several tries.
-
-Every command that opens a Project (and every MCP tool) puts it on the recents list, a small JSON file in your app-data folder (`%APPDATA%\LoopCut\recents.json` on Windows, `~/Library/Application Support/LoopCut/recents.json` on macOS; the folder named by `LOOPCUT_DATA_DIR` instead, if set). It keeps the newest 20 and `recents` leaves out Projects whose file is gone.
-
-On Windows, run commands from `cmd` or PowerShell through `loopcut-cli.cmd`, which is beside `loopcut.exe` and takes the same arguments (`& "$env:LOCALAPPDATA\LoopCut\loopcut-cli.cmd" export video.mp4`). `loopcut.exe` is a window program, which those shells do not wait for: started directly, the prompt comes back before the output and the exit code is not set. The wrapper waits and passes the exit code on. Give an Agent `loopcut.exe` itself; it reads the output through a pipe, which waits.
-
-### Agents: the MCP server
-
-`loopcut mcp` is an [MCP](https://modelcontextprotocol.io) server on stdin and stdout, so an Agent in Claude Desktop or Claude Code can read and edit a Project, and the open window shows the change. It is the same binary as the window and the command line, so use its full path (see Where the binary is). Every tool but `list_recent_projects` takes the path of the Project file or of the Source.
-
-| Tool | What |
+| To do this | Do this |
 | --- | --- |
-| `list_recent_projects` | the recents list |
-| `create_project` | a Project for a Source |
-| `read_project` | the Project and the facts of its Source (length, upright picture size, frame rate, sound) |
-| `add_clip`, `set_clip`, `remove_clip` | Clips |
-| `add_bookmark`, `set_bookmark`, `remove_bookmark` | Bookmarks |
-| `set_export_settings` | format, width, fps, size target, sound and Crop, for the Project or one Clip |
-| `export` | Export every Clip whose export is on, or one Clip |
+| Play or pause | `Space`, or click the picture |
+| Jump somewhere | Click the timeline |
+| Step one frame | `,` back and `.` forward |
+| Zoom the timeline | Scroll the mouse wheel over it |
+| Slide the timeline sideways | Hold `Shift` and scroll, or drag the bar under the timeline |
 
-Tools that change a Project answer with the changed Project (and the id of a new Clip or Bookmark). A refused change comes back as an error that names the rule, and the file is left as it was. An Agent never receives picture, sound, thumbnails, waveforms or transcripts, and the server makes no network calls. If the client cancels an `export` or goes away, FFmpeg is stopped and the unfinished file removed.
+### Bookmarks
 
-**Claude Desktop.** Add the server to `claude_desktop_config.json` (Settings > Developer > Edit Config) and restart Claude Desktop. The file is `%APPDATA%\Claude\claude_desktop_config.json` on Windows and `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS. Use your own user name in the Windows path:
+A bookmark is a note on one moment of the video, to find it again. Press `B` to drop one at the playhead. Drag it to move it, rename it in the side panel, and right-click it to remove it. Bookmarks are not exported.
+
+### Crop
+
+To keep only part of the picture, press `C` and drag a box on the picture. `Esc` cancels. **Clear** in the side panel removes the crop.
+
+With a clip selected, the crop belongs to that clip. With nothing selected, it applies to every clip that has no crop of its own.
+
+### Export settings
+
+| Setting | What it does |
+| --- | --- |
+| Format | GIF, WebP, WebM or MP4 |
+| Width | Width of the file in pixels. The height follows. Never larger than the video itself |
+| Frame rate | Frames per second. Never higher than the video's own |
+| Size target | The file is made to fit under this many MB (10 by default). Tick **No size target** for the best quality at any size |
+| Keep sound | Only WebM and MP4 can have sound |
+
+With nothing selected you set them for the whole project. Select a clip to give that clip its own. A **reset** link next to a setting gives the clip the project's value again.
+
+### Exporting
+
+- **Export** at the top right (or Ctrl+E, Cmd+E on a Mac) exports the selected clip. With no clip selected it exports all of them.
+- **Export all** and **Export selected** in the side panel do one or the other.
+- A bar shows progress. **Cancel** stops and removes the unfinished file.
+- Files go in the same folder as the video. An existing file is never overwritten: a second export of the same clip gets `-2` at the end of its name.
+- If a clip cannot be made to fit under the size target, LoopCut says so and tells you by how much. Raise the target, shorten the clip, or lower the width.
+
+### Recent projects
+
+LoopCut starts with a list of the videos you worked on lately. Click one to carry on. While a video is open, click the **LoopCut** mark at the top left to see the list again and switch.
+
+### All shortcuts
+
+| Key | Does |
+| --- | --- |
+| `Space` | Play or pause |
+| `,` `.` | One frame back, forward |
+| `N` | New clip at the playhead |
+| `I` `O` | Set the selected clip's start, end at the playhead |
+| `B` | Bookmark at the playhead |
+| `C` | Draw a crop |
+| `Delete` | Remove the selected clip or bookmark |
+| `Esc` | Cancel the crop, close a menu, or deselect |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo (Cmd on a Mac) |
+| Ctrl+E | Export (Cmd on a Mac) |
+
+## Good to know
+
+- **Your video is never changed.** LoopCut only reads it.
+- **Where your work is kept.** The clips, bookmarks and settings of a video are its project: a small text file in LoopCut's own folder, `%APPDATA%\LoopCut\projects` on Windows and `~/Library/Application Support/LoopCut/projects` on a Mac. Nothing is added to your video's folder except the files you export.
+- **Do not move or rename a video you are working on.** LoopCut finds a video's project by where the video is. A moved video opens as a new, empty project.
+- **Some videos need a moment to open.** If the window cannot play a video's format directly, it first makes a small preview copy. The copy is temporary and removed afterwards, and exports are always made from the original.
+- **What counts as a video.** A file with moving picture. A still image or a music file is refused.
+
+## Let Claude edit for you
+
+LoopCut can be driven by an AI assistant such as Claude: ask it to "tighten the second clip by half a second" or "bookmark every clip", and the open window shows the change within a second. The assistant sees the project (names, times, settings) and facts about the video (length, size, frame rate). It never receives the picture or the sound.
+
+This works through an [MCP](https://modelcontextprotocol.io) server built into LoopCut. Set it up once.
+
+**Claude Desktop.** Open Settings, then Developer, then Edit Config, and add LoopCut to `claude_desktop_config.json`. Restart Claude Desktop afterwards.
+
+On Windows (put your own user name in the path):
 
 ```json
 {
@@ -146,6 +156,8 @@ Tools that change a Project answer with the changed Project (and the id of a new
 }
 ```
 
+On a Mac:
+
 ```json
 {
   "mcpServers": {
@@ -157,31 +169,123 @@ Tools that change a Project answer with the changed Project (and the id of a new
 }
 ```
 
-**Claude Code.** Add it once from a terminal (add `--scope user` to have it in every folder):
+**Claude Code.** Run one command in a terminal (add `--scope user` to have it in every folder).
+
+On Windows, in PowerShell:
+
+```powershell
+claude mcp add loopcut -- "$env:LOCALAPPDATA\LoopCut\loopcut.exe" mcp
+```
+
+On a Mac:
 
 ```sh
-# Windows (PowerShell)
-claude mcp add loopcut -- "$env:LOCALAPPDATA\LoopCut\loopcut.exe" mcp
-
-# macOS
 claude mcp add loopcut -- /Applications/LoopCut.app/Contents/MacOS/loopcut mcp
 ```
 
-### Where FFmpeg is found
+Then tell the assistant which video you mean by its path.
 
-LoopCut looks for `ffmpeg` and `ffprobe` in the folder named by the `LOOPCUT_FFMPEG_DIR` environment variable, then beside the `loopcut` binary (where the bundled copies are), then on the system `PATH`.
+<details>
+<summary>The tools the assistant gets</summary>
 
-## Layout
+| Tool | What |
+| --- | --- |
+| `list_recent_projects` | the projects opened lately |
+| `create_project` | a project for a video |
+| `read_project` | the project and the facts of its video (length, upright picture size, frame rate, sound) |
+| `add_clip`, `set_clip`, `remove_clip` | clips |
+| `add_bookmark`, `set_bookmark`, `remove_bookmark` | bookmarks |
+| `set_export_settings` | format, width, fps, size target, sound and crop, for the project or one clip |
+| `export` | export every clip whose export is on, or one clip |
+
+Every tool but `list_recent_projects` takes the path of the video or of its project file. Tools that change a project answer with the changed project (and the id of a new clip or bookmark). A refused change comes back as an error that names the rule, and the file is left as it was. The server makes no network calls. If the client cancels an `export` or goes away, FFmpeg is stopped and the unfinished file removed.
+
+</details>
+
+## Command line
+
+The installed program is also a command line. It is not put on your `PATH`, so call it by its full path:
+
+| System | Run this |
+| --- | --- |
+| Windows (cmd or PowerShell) | `%LOCALAPPDATA%\LoopCut\loopcut-cli.cmd` |
+| macOS | `/Applications/LoopCut.app/Contents/MacOS/loopcut` |
+
+On Windows, use `loopcut-cli.cmd` and not `loopcut.exe` in a terminal: it waits for the command to finish and passes on its output and exit code. In PowerShell that is `& "$env:LOCALAPPDATA\LoopCut\loopcut-cli.cmd" show video.mp4`. On a Mac, `alias loopcut=/Applications/LoopCut.app/Contents/MacOS/loopcut` saves typing. The examples below write `loopcut` for short.
+
+```sh
+loopcut                                                 # open the window
+loopcut demo.mp4                                        # open the window on a video
+loopcut init demo.mp4                                   # create the project
+loopcut info demo.mp4                                   # length, upright picture size, frame rate, sound
+loopcut show demo.mp4                                   # the project and those facts
+loopcut clip add demo.mp4 --in 5 --out 9.25 --name intro
+loopcut clip set demo.mp4 c1 --out 9.5 --no-export      # also --in, --name, --export
+loopcut clip rm demo.mp4 c1
+loopcut bookmark add demo.mp4 --at 14 --name "look here"   # also: bookmark set, bookmark rm
+loopcut settings set demo.mp4 --format webp --width 320 --crop 0.1,0.2,0.8,0.4
+loopcut settings set demo.mp4 --clip c1 --no-crop       # this clip's own export settings
+loopcut settings set demo.mp4 --clip c1 --reset crop    # back to the project's
+loopcut settings set demo.mp4 --size-target 5           # in MB; --no-size-target clears it, --reset size-target gives back 10
+loopcut export demo.mp4                                 # every clip whose export is on
+loopcut export demo.mp4 --clip c1 --format mp4 --width 720 --audio --out clips/
+loopcut recents                                         # projects opened lately, newest first
+loopcut mcp                                             # the MCP server
+loopcut --help
+```
+
+Every command takes the video or its project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the project as it was. The window follows the project file, so a change made here shows in an open window within a second.
+
+<details>
+<summary>Details: export, the size target, and where files are</summary>
+
+**Export.** `export` writes one file per clip as `<video name>-<clip name>.<ext>` beside the video (or in `--out`, made if missing). A name already taken gets `-2`, `-3`, and nothing is ever overwritten. It re-encodes, so a file starts and ends exactly on the clip's in and out points. `--format`, `--width`, `--fps`, `--size-target` / `--no-size-target`, `--audio` / `--no-audio` and `--crop` / `--no-crop` apply to this run only and leave the project alone. Width and fps are whole numbers (so 29.97 fps cannot be set). Width is never larger than the cropped picture and fps never above the video's (its fastest rate, if it is variable; GIF stops at 50). Sound is kept only in WebM and MP4, when it is on and the video has it. If a clip fails or the export is cancelled (Ctrl-C), FFmpeg is stopped and the unfinished file removed. Files of clips finished before that stay, and `--json` still lists them on stdout before the error. The Ctrl-C hookup itself has no automated test.
+
+**Size target.** A new project has a size target of 10 MB (1 MB is 1,000,000 bytes). It can be changed per project or per clip, or cleared. With one set, every file is at or under it:
+
+- WebM and MP4 are encoded at the normal quality first. If that is over, the clip is encoded again with a ceiling on the bitrate worked out from the size target and the clip's length (leaving room for sound), and each further attempt lowers the ceiling by how far over the last one was. A clip that fits anyway is encoded once and comes out exactly as it would with no size target.
+- GIF and WebP are encoded at full quality first. If that is over, they are retried down a fixed ladder of five rungs, each lower than the last: fewer colours (GIF) or lower quality (WebP), then a lower frame rate (15, 12, 10, then 8 fps), then a narrower picture (85, 70, 55, then 40 % of the planned width, but not below 160 px). It stops at the first rung that fits.
+- A clip that does not fit even on the last attempt fails, with a line that names the clip and the size target and says how far over the smallest file was. Its files are removed and clips finished before it stay. The exit code is 1.
+
+At most six encodes are made per clip. The text output prints a line for each retry with the settings tried, and `--json` reports, for each file, its `bytes`, the number of `attempts` and the `encode` settings that produced it. The size target is a limit and not an aim: a clip may come out well under it.
+
+**Project files.** A project is one JSON file in `%APPDATA%\LoopCut\projects` (Windows) or `~/Library/Application Support/LoopCut/projects` (macOS), named after the video plus a mark of the video's folder. It holds the video's full path. `loopcut show demo.mp4 --json` prints where a video's project file is. A project file from LoopCut 0.1, still beside its video, is moved there the first time that video is opened.
+
+**Recent projects.** Every command and tool that opens a project puts it on the recents list, `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`). It keeps the newest 20 and leaves out projects whose file is gone.
+
+**Environment variables.** `LOOPCUT_DATA_DIR` names another folder for projects and the recents list. `LOOPCUT_FFMPEG_DIR` names a folder to take `ffmpeg` and `ffprobe` from. Without it LoopCut uses the copies beside its own program, then the ones on the system `PATH`.
+
+</details>
+
+## Build from source
+
+You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22, and on Windows the Visual Studio C++ build tools (WebView2 ships with Windows 11) or on macOS the Xcode command line tools.
+
+```sh
+node scripts/fetch-ffmpeg.mjs   # pinned FFmpeg + ffprobe, SHA-256 checked, into src-tauri/binaries/
+npm ci
+npm run build -w ui             # the frontend; the Rust build embeds ui/dist
+cargo build --workspace
+cargo test --workspace
+```
+
+The fetch script must run before any `cargo` command, because the Tauri build fails when the FFmpeg files are missing. Downloads are cached in a per-user folder outside the repo (`%LOCALAPPDATA%\LoopCut` on Windows, `~/Library/Caches/LoopCut` on macOS). The pinned version, checksums and download URLs are in `scripts/ffmpeg-pins.json`.
+
+- `npm run tauri dev` runs the window with live reload.
+- `npm run tauri build -- --no-bundle` builds a release binary at `target/release/loopcut` (`loopcut.exe` on Windows). A plain `cargo build --release` produces a binary that looks for the dev server instead of its own frontend.
+- `cargo test` and `cargo run` keep their projects in `target/test-data`, not in your own data folder.
+- A release is made by pushing a tag `v<version>` that matches the version in `src-tauri/tauri.conf.json`. CI builds the installer and the disk image and attaches them to a GitHub release.
 
 | Path | What |
 | --- | --- |
-| `crates/loopcut-core` | Core library: the Project model, FFmpeg discovery, Source facts, Export and recents |
-| `src-tauri` | The `loopcut` binary: command line and Tauri window |
+| `crates/loopcut-core` | Core library: the project model, FFmpeg discovery, video facts, export and recents |
+| `src-tauri` | The `loopcut` binary: command line, MCP server and Tauri window |
 | `ui` | The frontend: Svelte 5, Vite, TypeScript |
 | `scripts/fetch-ffmpeg.mjs` | Downloads and verifies the pinned FFmpeg |
 | `scripts/check-bundle.mjs` | CI check that a packaged app has FFmpeg beside `loopcut` and that it runs |
-| `.github/workflows` | `ci.yml` (build, test, package), `package.yml` (installer and disk image), `release.yml` (tag to pre-release) |
+| `.github/workflows` | `ci.yml` (build, test, package), `package.yml` (installer and disk image), `release.yml` (tag to release) |
 | `docs` | Architecture decision records and research notes |
+| `GLOSSARY.md` | What the project's words mean (source, project, clip, bookmark, crop, size target) |
 
 ## FFmpeg
 
