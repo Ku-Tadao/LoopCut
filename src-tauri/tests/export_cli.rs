@@ -330,7 +330,10 @@ fn a_source_with_odd_picture_dimensions_exports_in_every_format() {
         ok(&["export", &source, "--format", format, "--width", "999"]);
         let file = dir.path().join(format!("demo-odd.{format}"));
         let m = measure(&file);
-        assert!(m.width.is_multiple_of(2) && m.height.is_multiple_of(2), "{format}: {m:?}");
+        assert!(
+            m.width.is_multiple_of(2) && m.height.is_multiple_of(2),
+            "{format}: {m:?}"
+        );
         assert!(m.width >= 320 && m.height >= 240, "{format}: {m:?}");
         assert_length(&file, 2.0, 15.0);
     }
@@ -491,4 +494,29 @@ fn bad_requests_fail_with_one_line_and_write_nothing() {
     ok(&["clip", "set", &source, "c1", "--no-export"]);
     assert!(refused(&["export", &source]).contains("no clips"));
     assert!(names(dir.path()).is_empty());
+}
+
+#[test]
+fn a_bare_relative_source_name_starting_with_a_dash_exports_beside_it() {
+    let dir = TempDir::new();
+    fs::copy(&fixtures().silent, dir.path().join("-x.mp4")).unwrap();
+    // Run from the source's folder with the name as typed: it has no folder part to make absolute.
+    let in_dir = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_loopcut"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "loopcut {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    in_dir(&["init", "--", "-x.mp4"]);
+    in_dir(&[
+        "clip", "add", "--in", "0", "--out", "1", "--name", "a", "--", "-x.mp4",
+    ]);
+    in_dir(&["export", "--", "-x.mp4"]);
+    assert!(dir.path().join("-x-a.gif").is_file());
 }

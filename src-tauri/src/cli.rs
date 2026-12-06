@@ -410,7 +410,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
             let on_ctrl_c = Arc::clone(&cancel);
             // If no handler can be set, Ctrl-C ends the process as usual.
             let _ = ctrlc::set_handler(move || on_ctrl_c.store(true, Ordering::Relaxed));
-            let exported = export::export(
+            let result = export::export(
                 &loaded,
                 a.clip.as_deref(),
                 &overrides,
@@ -431,9 +431,17 @@ fn execute(command: Command, json: bool) -> Result<()> {
                         Progress::Encoding { .. } => {}
                     }
                 },
-            )?;
-            if json {
+            );
+            // On a failure the files of the clips finished before it are still reported.
+            let (exported, error) = match result {
+                Ok(exported) => (exported, None),
+                Err(failed) => (failed.exported, Some(failed.error)),
+            };
+            if json && (error.is_none() || !exported.is_empty()) {
                 println!("{}", json!({ "exported": exported }));
+            }
+            if let Some(error) = error {
+                return Err(error);
             }
         }
     }

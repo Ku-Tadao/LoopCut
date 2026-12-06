@@ -140,10 +140,13 @@ fn parse(json: &str) -> Result<SourceFacts> {
         (Some(w), Some(h)) if w > 0 && h > 0 => (w, h),
         _ => return Err(Error("it has no picture size".into())),
     };
+    // The faster of the average and the stream's own rate: a variable-rate recording that sat
+    // still for a while has a low average but plays at the faster rate.
     let fps = [&video.avg_frame_rate, &video.r_frame_rate]
         .into_iter()
         .filter_map(|rate| rate.as_deref().and_then(frame_rate))
-        .find(|fps| *fps > 0.0)
+        .filter(|fps| *fps > 0.0)
+        .max_by(f64::total_cmp)
         .ok_or_else(|| Error("it has no frame rate".into()))?;
     let quarter_turn = video
         .side_data_list
@@ -210,6 +213,16 @@ mod tests {
         assert_eq!(f.fps, 29.97);
         assert_eq!(f.length, 3.0, "length is rounded down to the millisecond");
         assert!(!f.has_audio);
+    }
+
+    #[test]
+    fn a_variable_rate_source_plays_at_its_fastest_rate_not_its_average() {
+        // A phone screen recording: still for long stretches, so the average is far below.
+        let f = facts(
+            r#"{"format":{"duration":"6.0"},"streams":[{"codec_type":"video","width":10,"height":10,"avg_frame_rate":"33/6","r_frame_rate":"30/1"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(f.fps, 30.0);
     }
 
     #[test]

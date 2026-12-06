@@ -19,6 +19,10 @@ use std::time::Duration;
 /// Browsers show a GIF frame shorter than 2 centiseconds as 10 fps, so GIF stops at 50 fps.
 const GIF_MAX_FPS: f64 = 50.0;
 
+/// Longest clip name used in a file name, in bytes: file systems stop at 255 bytes or characters
+/// for the whole name, and the stem and extension come with it.
+const MAX_NAME_BYTES: usize = 100;
+
 /// What happened, for a progress bar or a log. Progress is per clip.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Progress<'a> {
@@ -37,6 +41,23 @@ pub enum Progress<'a> {
         clip: &'a Clip,
         file: &'a Path,
     },
+}
+
+/// An export that stopped early: why, and the files of the clips finished before it, which stay
+/// on disk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failed {
+    pub exported: Vec<Exported>,
+    pub error: Error,
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Failed {
+        Failed {
+            exported: Vec::new(),
+            error,
+        }
+    }
 }
 
 /// A file written by an export.
@@ -275,9 +296,14 @@ pub fn encode(
     Ok(())
 }
 
-/// Replaces what a file name cannot hold on Windows or macOS.
+/// Replaces what a file name cannot hold on Windows or macOS, and cuts it to `MAX_NAME_BYTES`.
 fn safe(name: &str) -> String {
+    let mut bytes = 0;
     name.chars()
+        .take_while(|c| {
+            bytes += c.len_utf8();
+            bytes <= MAX_NAME_BYTES
+        })
         .map(|c| {
             if c.is_control() || "<>:\"/\\|?*".contains(c) {
                 '_'
@@ -317,9 +343,9 @@ fn reserve(dir: &Path, stem: &str, clip: &Clip, format: Format) -> Result<PathBu
 /// one-run export settings: they replace the clip's and the project's and are not saved.
 /// A clip asked for by id is exported even if its own export switch is off.
 ///
-/// Everything is checked before the first file is written. When `cancel` is set, FFmpeg is
-/// stopped, the partial file is removed and an error is returned; files of clips finished
-/// before that stay.
+/// Everything is checked before the first file is written. When a clip fails, or `cancel` is set
+/// (FFmpeg is stopped), its partial file is removed and the error comes back with the files of
+/// the clips finished before it, which stay.
 pub fn export(
     loaded: &Loaded,
     clip: Option<&str>,
@@ -327,7 +353,7 @@ pub fn export(
     out_dir: Option<&Path>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
-) -> Result<Vec<Exported>> {
+) -> std::result::Result<Vec<Exported>, Failed> {
     check_settings("one-run settings", overrides)?;
     let project = &loaded.project;
     let clips: Vec<&Clip> = match clip {
@@ -341,9 +367,9 @@ pub fn export(
         None => project.clips.iter().filter(|c| c.export).collect(),
     };
     if clips.is_empty() {
-        return Err(Error(
-            "no clips to export: add a clip, or switch export on for one".into(),
-        ));
+        return Err(
+            Error("no clips to export: add a clip, or switch export on for one".into()).into(),
+        );
     }
     let plans = clips
         .into_iter()
@@ -358,7 +384,13 @@ pub fn export(
         Some(dir) => dir.to_path_buf(),
         None => source.parent().unwrap_or(Path::new("")).to_path_buf(),
     };
-    // Absolute, so FFmpeg can never read a file name starting with "-" as an option.
+    // Absolute, so FFmpeg can never read a file name starting with "-" as an option. A bare file
+    // name has no folder part: that is the current folder.
+    let dir = if dir.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        dir
+    };
     let dir = std::path::absolute(&dir).unwrap_or(dir);
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error(format!("cannot create {}: {e}", dir.display())))?;
@@ -375,14 +407,24 @@ pub fn export(
             index: i + 1,
             total,
         });
-        let file = reserve(&dir, &stem, clip, e.format)?;
-        let result = encode(&source, clip, e, &file, cancel, &mut |fraction| {
-            progress(Progress::Encoding { clip, fraction });
+        let result = reserve(&dir, &stem, clip, e.format).and_then(|file| {
+            let encoded = encode(&source, clip, e, &file, cancel, &mut |fraction| {
+                progress(Progress::Encoding { clip, fraction });
+            });
+            if encoded.is_err() {
+                let _ = std::fs::remove_file(&file);
+            }
+            encoded.map(|()| file)
         });
-        if let Err(Error(why)) = result {
-            let _ = std::fs::remove_file(&file);
-            return Err(Error(format!("clip {}: {why}", clip.id)));
-        }
+        let file = match result {
+            Ok(file) => file,
+            Err(Error(why)) => {
+                return Err(Failed {
+                    exported: done,
+                    error: Error(format!("clip {}: {why}", clip.id)),
+                });
+            }
+        };
         progress(Progress::Finished { clip, file: &file });
         done.push(Exported {
             clip: clip.id.clone(),
@@ -538,6 +580,10 @@ mod tests {
     fn file_names_replace_unsafe_characters() {
         assert_eq!(safe("a/b\\c:d*e?f\"g<h>i|j\tk"), "a_b_c_d_e_f_g_h_i_j_k");
         assert_eq!(safe("café 日本 -1"), "café 日本 -1");
+        // A long name is cut (by bytes, so a file system limit holds for any script) between characters.
+        assert_eq!(safe(&"a".repeat(300)).len(), MAX_NAME_BYTES);
+        let cut = safe(&"日".repeat(300));
+        assert!(cut.len() <= MAX_NAME_BYTES && cut.chars().all(|c| c == '日'));
     }
 
     #[test]

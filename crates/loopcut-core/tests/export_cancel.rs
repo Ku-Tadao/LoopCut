@@ -51,7 +51,7 @@ fn cancelling_stops_the_encode_and_removes_the_partial_file() {
         reported.push(matches!(progress, Progress::Finished { .. }));
     });
 
-    let why = result.expect_err("a cancelled export is an error").0;
+    let why = result.expect_err("a cancelled export is an error").error.0;
     assert!(why.contains("cancelled"), "{why}");
     assert!(
         reported.len() >= 2,
@@ -68,4 +68,42 @@ fn cancelling_stops_the_encode_and_removes_the_partial_file() {
     left.sort();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(left, ["long.mp4", "long.mp4.loopcut.json"]);
+}
+
+#[test]
+fn a_failure_reports_the_files_finished_before_it() {
+    let dir = std::env::temp_dir().join(format!("loopcut-partial-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("short.mp4");
+    let made = Command::new(find_tool("ffmpeg").expect("ffmpeg not found"))
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=160x120:rate=10:duration=2")
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    let mut loaded = project::create(&source).unwrap();
+    loaded.project.add_clip(Some("one".into()), 0.0, 1.0, true);
+    loaded.project.add_clip(Some("two".into()), 1.0, 2.0, true);
+    let gif = Overrides {
+        format: Some(Format::Gif),
+        ..Overrides::default()
+    };
+
+    // Cancelled as the second clip starts: the first is finished and must still be reported.
+    let cancel = AtomicBool::new(false);
+    let failed = export(&loaded, None, &gif, None, &cancel, &mut |progress| {
+        if let Progress::Started { index: 2, .. } = progress {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    })
+    .expect_err("the second clip is cancelled");
+
+    assert_eq!(failed.exported.len(), 1, "{failed:?}");
+    assert_eq!(failed.exported[0].clip, "c1");
+    let kept = failed.exported[0].file.is_file();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(kept, "the finished file stays on disk");
+    assert!(failed.error.0.contains("c2") && failed.error.0.contains("cancelled"));
 }
