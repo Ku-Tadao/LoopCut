@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Folder that, when set, is searched first for FFmpeg and ffprobe.
 pub const FFMPEG_DIR_ENV: &str = "LOOPCUT_FFMPEG_DIR";
@@ -44,6 +45,16 @@ fn file_name(name: &str) -> OsString {
     let mut file = OsString::from(name);
     file.push(std::env::consts::EXE_SUFFIX);
     file
+}
+
+/// Keeps a console window from flashing up when the GUI program starts `command`.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn no_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
 }
 
 /// Folder of the running binary, where the bundled FFmpeg and ffprobe are installed.

@@ -6,7 +6,7 @@ use loopcut_core::media::SourceFacts;
 use loopcut_core::project::{self, Loaded, Project};
 use loopcut_core::recents;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -51,6 +51,11 @@ fn start_path(start: State<StartPath>) -> Option<PathBuf> {
     start.0.clone()
 }
 
+/// Lets the webview play `source`. It may only play files granted at run time, never a whole folder.
+fn grant(app: &AppHandle, source: &Path) -> Result<(), String> {
+    app.asset_protocol_scope().allow_file(source).map_err(|e| e.to_string())
+}
+
 /// Opens a source video or a project file, creating the project if there is none, and from then on
 /// reports changes to its file.
 #[tauri::command]
@@ -63,10 +68,7 @@ fn open_source(
     let loaded = project::open_or_create(&path).map_err(|e| e.to_string())?;
     let loaded_now = loaded.clone();
     let opened = Opened::from(loaded);
-    // The webview may only play files granted at run time, never a whole folder.
-    app.asset_protocol_scope()
-        .allow_file(&opened.source_path)
-        .map_err(|e| e.to_string())?;
+    grant(&app, &opened.source_path)?;
     // The list is a convenience: not being able to write it must not stop the video opening.
     if let Some(file) = recents::default_file() {
         let _ = recents::add(&file, &opened.path);
@@ -74,7 +76,11 @@ fn open_source(
     let emitter = app.clone();
     let watching = watch::watch(&loaded_now, move |result| {
         let changed = match result {
-            Ok(loaded) => Changed::Opened(loaded.into()),
+            // The file may now name another source, which the window must be allowed to play.
+            Ok(loaded) => match grant(&emitter, &loaded.project.source_path(&loaded.path)) {
+                Ok(()) => Changed::Opened(loaded.into()),
+                Err(error) => Changed::Failed { error },
+            },
             Err(e) => Changed::Failed { error: e.to_string() },
         };
         let _ = emitter.emit("project-changed", changed);

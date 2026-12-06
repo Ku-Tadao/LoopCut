@@ -2,12 +2,15 @@
   import { app, player, seek, select } from './state.svelte'
   import {
     centerOn,
+    CLIP_MARGIN,
+    CLIP_TOP,
     followPlayhead,
     formatTime,
     hitTest,
     panBy,
     rulerTicks,
     timeToX,
+    TRACK_HEIGHT,
     wheelZoomFactor,
     xToTime,
     zoomAt,
@@ -46,6 +49,7 @@
     if (event.button !== 0) return
     const hit = hitTest(
       pointerX(event, track),
+      event.clientY - track.getBoundingClientRect().top,
       view,
       width,
       opened.project.clips,
@@ -109,6 +113,7 @@
     class="track"
     bind:this={track}
     bind:clientWidth={width}
+    style:height="{TRACK_HEIGHT}px"
     onpointerdown={pressTrack}
     onpointermove={dragTrack}
     role="application"
@@ -123,6 +128,8 @@
         class="clip"
         class:selected
         class:off={!clip.export}
+        style:top="{CLIP_TOP}px"
+        style:bottom="{CLIP_MARGIN}px"
         style:left="{x(clip.in)}px"
         style:width="{Math.max(2, x(clip.out) - x(clip.in))}px"
         title="{clip.name}: {formatTime(clip.in)} to {formatTime(clip.out)}"
@@ -177,7 +184,6 @@
   }
   .track {
     position: relative;
-    height: 84px;
     overflow: hidden;
     background: #23232a;
     border-radius: 6px;
@@ -198,8 +204,6 @@
   }
   .clip {
     position: absolute;
-    top: 26px;
-    bottom: 8px;
     overflow: hidden;
     box-sizing: border-box;
     background: #3b82f655;

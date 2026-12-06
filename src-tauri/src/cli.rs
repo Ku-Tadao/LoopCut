@@ -2,10 +2,15 @@
 //! validation logic. Later tickets add `export`, `recents` and `mcp` here.
 
 use clap::{Args, Parser, Subcommand};
-use loopcut_core::project::{self, ClipChange, Crop, Field, Format, Loaded, SettingsChange};
+use loopcut_core::export::{self, Progress};
+use loopcut_core::project::{
+    self, ClipChange, Crop, Field, Format, Loaded, Overrides, SettingsChange,
+};
 use loopcut_core::{Error, Result, media};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Cut sections out of a video and export them as GIF, WebP, WebM or MP4.
 ///
@@ -41,6 +46,9 @@ pub enum Command {
     /// Change export settings, of the project or of one clip.
     #[command(subcommand)]
     Settings(SettingsCommand),
+    /// Export every clip whose export is on, or one clip, as files. Ctrl-C cancels and removes
+    /// the unfinished file.
+    Export(ExportArgs),
 }
 
 #[derive(Subcommand)]
@@ -150,6 +158,39 @@ pub struct SetSettings {
     /// to its default. One of format, width, fps, size-target, audio, crop. Repeatable.
     #[arg(long, value_name = "SETTING")]
     reset: Vec<Field>,
+}
+
+/// The settings given here apply to this run only and replace the clip's and the project's.
+#[derive(Args)]
+pub struct ExportArgs {
+    path: PathBuf,
+    /// Export only this clip, even if its export is off.
+    #[arg(long, value_name = "ID")]
+    clip: Option<String>,
+    /// gif, webp, webm or mp4.
+    #[arg(long)]
+    format: Option<Format>,
+    /// Width in pixels (never larger than the picture).
+    #[arg(long)]
+    width: Option<u32>,
+    /// Frames per second, a whole number (never above the source's).
+    #[arg(long)]
+    fps: Option<u32>,
+    /// Keep sound (WebM and MP4 only).
+    #[arg(long, conflicts_with = "no_audio")]
+    audio: bool,
+    /// Drop sound.
+    #[arg(long)]
+    no_audio: bool,
+    /// Keep this part of the upright picture, as fractions of it from 0 to 1.
+    #[arg(long, value_name = "X,Y,W,H", value_parser = parse_crop, allow_hyphen_values = true, conflicts_with = "no_crop")]
+    crop: Option<Crop>,
+    /// Keep the whole picture.
+    #[arg(long)]
+    no_crop: bool,
+    /// Write the files here (made if missing) instead of beside the source.
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
 }
 
 fn parse_crop(text: &str) -> std::result::Result<Crop, String> {
@@ -354,6 +395,54 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 .clip
                 .map_or("project".to_string(), |id| format!("clip {id}"));
             print(json, &loaded, None, format!("changed settings of {whose}"));
+        }
+        Command::Export(a) => {
+            let loaded = project::open(&a.path)?;
+            let overrides = Overrides {
+                format: a.format,
+                width: a.width,
+                fps: a.fps,
+                audio: switch(a.audio, a.no_audio),
+                crop: a.crop.map(Some).or(a.no_crop.then_some(None)),
+                ..Overrides::default()
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let on_ctrl_c = Arc::clone(&cancel);
+            // If no handler can be set, Ctrl-C ends the process as usual.
+            let _ = ctrlc::set_handler(move || on_ctrl_c.store(true, Ordering::Relaxed));
+            let result = export::export(
+                &loaded,
+                a.clip.as_deref(),
+                &overrides,
+                a.out.as_deref(),
+                &cancel,
+                &mut |progress| {
+                    if json {
+                        return;
+                    }
+                    match progress {
+                        Progress::Started { clip, index, total } => {
+                            println!(
+                                "[{index}/{total}] exporting clip {} {:?}",
+                                clip.id, clip.name
+                            );
+                        }
+                        Progress::Finished { file, .. } => println!("  wrote {}", file.display()),
+                        Progress::Encoding { .. } => {}
+                    }
+                },
+            );
+            // On a failure the files of the clips finished before it are still reported.
+            let (exported, error) = match result {
+                Ok(exported) => (exported, None),
+                Err(failed) => (failed.exported, Some(failed.error)),
+            };
+            if json && (error.is_none() || !exported.is_empty()) {
+                println!("{}", json!({ "exported": exported }));
+            }
+            if let Some(error) = error {
+                return Err(error);
+            }
         }
     }
     Ok(())

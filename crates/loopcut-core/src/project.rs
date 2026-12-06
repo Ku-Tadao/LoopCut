@@ -6,7 +6,7 @@ use crate::{Error, Result};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -180,7 +180,7 @@ impl Overrides {
     }
 
     /// These overrides on top of `base`.
-    fn over(&self, base: &Settings) -> Settings {
+    pub fn over(&self, base: &Settings) -> Settings {
         Settings {
             format: self.format.unwrap_or(base.format),
             width: self.width.unwrap_or(base.width),
@@ -275,11 +275,25 @@ impl Project {
         }
     }
 
+    /// Where the source is, with `.` and `..` folded away so that the same file always has the
+    /// same path (the window's file access is granted by path). Done by reading the path, not
+    /// the disk: `canonicalize` would add a `\?\` prefix on Windows.
     pub fn source_path(&self, project_path: &Path) -> PathBuf {
-        project_path
+        let joined = project_path
             .parent()
             .unwrap_or(Path::new(""))
-            .join(&self.source)
+            .join(&self.source);
+        let mut path = PathBuf::new();
+        for part in joined.components() {
+            match part {
+                Component::CurDir => {}
+                Component::ParentDir if matches!(path.components().next_back(), Some(Component::Normal(_))) => {
+                    path.pop();
+                }
+                _ => path.push(part),
+            }
+        }
+        path
     }
 
     /// Adds a clip and returns its id. Nothing is checked here; `validate` does that.
@@ -469,7 +483,7 @@ fn whole(what: &str, value: Option<i64>, rule: &str) -> Result<Option<u32>> {
         .transpose()
 }
 
-fn check_settings(who: &str, s: &Overrides) -> Result<()> {
+pub(crate) fn check_settings(who: &str, s: &Overrides) -> Result<()> {
     if s.width == Some(0) {
         return Err(broke(format!("{who}: width is 0"), RULE_WIDTH));
     }
@@ -1044,5 +1058,14 @@ mod tests {
             project().source_path(Path::new("a/demo.mp4.loopcut.json")),
             PathBuf::from("a/demo.mp4")
         );
+    }
+
+    #[test]
+    fn the_source_path_has_no_dots_in_it() {
+        let file = Path::new("a/sub/demo.mp4.loopcut.json");
+        let at = |source: &str| Project::new(source.to_string()).source_path(file);
+        assert_eq!(at("../b.mp4"), PathBuf::from("a/b.mp4"));
+        assert_eq!(at("./x/../b.mp4"), PathBuf::from("a/sub/b.mp4"));
+        assert_eq!(at("../../../b.mp4"), PathBuf::from("../b.mp4"));
     }
 }

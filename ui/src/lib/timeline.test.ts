@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   centerOn,
+  CLIP_TOP,
+  TRACK_HEIGHT,
+  CLIP_MARGIN,
   followPlayhead,
   formatTime,
   hitTest,
@@ -88,6 +91,7 @@ describe('pan', () => {
 })
 
 describe('hit testing', () => {
+  const MID = CLIP_TOP + 10 // a height inside the clips' band
   const view = { start: 0, end: 100 } // 10 px per second
   const clips = [
     { id: 'c1', in: 10, out: 20 },
@@ -96,7 +100,7 @@ describe('hit testing', () => {
   ]
   const bookmarks = [{ id: 'b1', at: 18 }]
   const hit = (seconds: number, selected?: string | null) =>
-    hitTest(seconds * 10, view, WIDTH, clips, bookmarks, selected)
+    hitTest(seconds * 10, MID, view, WIDTH, clips, bookmarks, selected)
 
   it('finds nothing on empty space', () => {
     expect(hit(5)).toEqual({ kind: 'empty' })
@@ -116,20 +120,31 @@ describe('hit testing', () => {
 
   it('a bookmark wins over a clip it sits on, and is easy to hit', () => {
     expect(hit(18)).toEqual({ kind: 'bookmark', id: 'b1' })
-    expect(hitTest(18 * 10 + 3, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'bookmark', id: 'b1' })
-    expect(hitTest(18 * 10 + 9, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c2' })
+    expect(hitTest(18 * 10 + 3, MID, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'bookmark', id: 'b1' })
+    expect(hitTest(18 * 10 + 9, MID, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c2' })
   })
 
   it('a clip too short to see can still be hit', () => {
     expect(hit(50.05)).toEqual({ kind: 'clip', id: 'tiny' })
-    expect(hitTest(503, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'tiny' })
-    expect(hitTest(520, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
+    expect(hitTest(503, MID, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'tiny' })
+    expect(hitTest(520, MID, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
+  })
+
+  it('a clip is hit only inside its own box: the ruler above and the margin below seek', () => {
+    expect(hitTest(120, CLIP_TOP - 1, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
+    expect(hitTest(120, 4, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
+    expect(hitTest(120, TRACK_HEIGHT - CLIP_MARGIN + 1, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
+    expect(hitTest(120, CLIP_TOP, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c1' })
+  })
+
+  it('a bookmark is hit at any height', () => {
+    expect(hitTest(180, 4, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'bookmark', id: 'b1' })
   })
 
   it('follows the zoom: the same pixel is a different time', () => {
-    expect(hitTest(105, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c1' })
-    expect(hitTest(105, { start: 30.5, end: 40.5 }, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
-    expect(hitTest(105, { start: 12, end: 14 }, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c1' })
+    expect(hitTest(105, MID, view, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c1' })
+    expect(hitTest(105, MID, { start: 30.5, end: 40.5 }, WIDTH, clips, bookmarks)).toEqual({ kind: 'empty' })
+    expect(hitTest(105, MID, { start: 12, end: 14 }, WIDTH, clips, bookmarks)).toEqual({ kind: 'clip', id: 'c1' })
   })
 })
 
