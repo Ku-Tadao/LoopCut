@@ -565,7 +565,33 @@ pub fn open_or_create(arg: &Path) -> Result<Loaded> {
 /// Reads and checks the project for `arg` and probes its source.
 pub fn open(arg: &Path) -> Result<Loaded> {
     let path = project_path(arg);
-    let text = std::fs::read_to_string(&path).map_err(|e| {
+    let project = read(&path, arg)?;
+    let facts = probe(&project.source_path(&path))?;
+    checked(path, project, facts)
+}
+
+/// Reads the project file again after something changed it. The source is probed again only if
+/// the file now names another one, so a change shows at once.
+pub fn reload(previous: &Loaded) -> Result<Loaded> {
+    let project = read(&previous.path, &previous.path)?;
+    let facts = if project.source == previous.project.source {
+        previous.facts.clone()
+    } else {
+        probe(&project.source_path(&previous.path))?
+    };
+    checked(previous.path.clone(), project, facts)
+}
+
+fn invalid(path: &Path, why: String) -> Error {
+    Error(format!(
+        "{} is not a valid LoopCut project: {why}",
+        path.display()
+    ))
+}
+
+/// Reads the project file at `path`; `arg` is what the user named, for the message if it is missing.
+fn read(path: &Path, arg: &Path) -> Result<Project> {
+    let text = std::fs::read_to_string(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             Error(format!(
                 "no project at {}; create one with: loopcut init {}",
@@ -580,13 +606,7 @@ pub fn open(arg: &Path) -> Result<Loaded> {
     struct Peek {
         version: u64,
     }
-    let invalid = |why: String| {
-        Error(format!(
-            "{} is not a valid LoopCut project: {why}",
-            path.display()
-        ))
-    };
-    let peek: Peek = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+    let peek: Peek = serde_json::from_str(&text).map_err(|e| invalid(path, e.to_string()))?;
     if peek.version > u64::from(VERSION) {
         return Err(Error(format!(
             "{} is version {}, newer than the version {VERSION} this LoopCut knows; it was not read or changed",
@@ -594,11 +614,13 @@ pub fn open(arg: &Path) -> Result<Loaded> {
             peek.version
         )));
     }
-    let project: Project = serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
-    let facts = probe(&project.source_path(&path))?;
+    serde_json::from_str(&text).map_err(|e| invalid(path, e.to_string()))
+}
+
+fn checked(path: PathBuf, project: Project, facts: SourceFacts) -> Result<Loaded> {
     project
         .validate(facts.length)
-        .map_err(|Error(why)| invalid(why))?;
+        .map_err(|Error(why)| invalid(&path, why))?;
     Ok(Loaded {
         path,
         project,

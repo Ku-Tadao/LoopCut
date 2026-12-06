@@ -116,8 +116,8 @@
     background: #363642;
   }
   .window {
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    display: flex;
+    flex-direction: column;
     height: 100%;
     position: relative;
   }
@@ -148,6 +148,7 @@
     font-size: 16px;
   }
   main {
+    flex: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
     min-height: 0;
@@ -172,7 +173,7 @@
     color: #8a8a96;
   }
   .welcome {
-    grid-row: 3 / 5;
+    flex: 1;
     display: grid;
     place-content: center;
     justify-items: center;

@@ -4,7 +4,7 @@ LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Op
 
 The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
 
-**Status:** work in progress toward v0.1.0. Today the `loopcut` binary opens an empty window and answers `--version` and `--help`. There are no installers yet.
+**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it, and shows its Clips and Bookmarks on a zoomable timeline (editing them in the window is next); the command line edits the Project. There are no installers yet.
 
 ## Build
 
@@ -25,7 +25,8 @@ To work on the window with live reload run `npm run tauri dev`. To build a relea
 ## Use
 
 ```sh
-loopcut              # open the window
+loopcut              # open the window, then pick a video or drop one on it
+loopcut demo.mp4     # open the window on a video (or on its project file); the project is created if there is none
 loopcut --version
 loopcut --help
 ```
@@ -57,7 +58,7 @@ LoopCut looks for `ffmpeg` and `ffprobe` in the folder named by the `LOOPCUT_FFM
 
 | Path | What |
 | --- | --- |
-| `crates/loopcut-core` | Core library: finding FFmpeg now; the Project model and rendering to come |
+| `crates/loopcut-core` | Core library: the Project model, source facts, recents, finding FFmpeg; rendering to come |
 | `src-tauri` | The `loopcut` binary: command line and Tauri window |
 | `ui` | The frontend: Svelte 5, Vite, TypeScript |
 | `scripts/fetch-ffmpeg.mjs` | Downloads and verifies the pinned FFmpeg |

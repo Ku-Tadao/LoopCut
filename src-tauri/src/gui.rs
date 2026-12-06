@@ -61,6 +61,7 @@ fn open_source(
 ) -> Result<Opened, String> {
     let path = std::path::absolute(&path).map_err(|e| e.to_string())?;
     let loaded = project::open_or_create(&path).map_err(|e| e.to_string())?;
+    let loaded_now = loaded.clone();
     let opened = Opened::from(loaded);
     // The webview may only play files granted at run time, never a whole folder.
     app.asset_protocol_scope()
@@ -71,7 +72,7 @@ fn open_source(
         let _ = recents::add(&file, &opened.path);
     }
     let emitter = app.clone();
-    let watching = watch::watch(&opened.path, move |result| {
+    let watching = watch::watch(&loaded_now, move |result| {
         let changed = match result {
             Ok(loaded) => Changed::Opened(loaded.into()),
             Err(e) => Changed::Failed { error: e.to_string() },

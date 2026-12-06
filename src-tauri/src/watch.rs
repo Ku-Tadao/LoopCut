@@ -14,13 +14,16 @@ const SETTLE: Duration = Duration::from_millis(150);
 /// Keeps watching until dropped.
 pub type Watching = Debouncer<RecommendedWatcher>;
 
-/// Calls `report` with the project read afresh each time `project_file` changes, or with why it
-/// cannot be read (hand-broken, deleted). The folder is watched, not the file, because saves
+/// Calls `report` with the project read afresh each time the file of `opened` changes, or with why
+/// it cannot be read (hand-broken, deleted). The folder is watched, not the file, because saves
 /// replace the file with a renamed temporary one.
 pub fn watch(
-    project_file: &Path,
+    opened: &Loaded,
     report: impl Fn(Result<Loaded>) + Send + 'static,
 ) -> Result<Watching> {
+    let project_file = opened.path.as_path();
+    // The last project that read fine: a reload reuses its source facts instead of probing again.
+    let mut last = opened.clone();
     let file = project_file.to_path_buf();
     let name = file.file_name().map(ToOwned::to_owned).unwrap_or_default();
     let folder = file.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -34,7 +37,11 @@ pub fn watch(
             Err(_) => false,
         };
         if ours {
-            report(project::open(&file));
+            let result = project::reload(&last);
+            if let Ok(loaded) = &result {
+                last = loaded.clone();
+            }
+            report(result);
         }
     })
     .map_err(|e| Error(format!("cannot watch {}: {e}", project_file.display())))?;
@@ -74,7 +81,7 @@ mod tests {
             assert!(out.status.success());
             let loaded = project::create(&source).unwrap();
             let (send, reports) = channel();
-            let _watching = watch(&loaded.path, move |r| {
+            let _watching = watch(&loaded, move |r| {
                 let _ = send.send(r);
             })
             .unwrap();

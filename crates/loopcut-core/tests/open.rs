@@ -59,3 +59,39 @@ fn a_file_that_is_not_a_video_is_refused_with_a_message_and_leaves_no_project() 
     assert!(why.contains("notes.txt") && why.contains("not a video"), "{why}");
     assert!(!dir.join(format!("notes.txt{FILE_SUFFIX}")).exists());
 }
+
+#[test]
+fn reloading_picks_up_a_change_made_to_the_file_and_checks_it_like_opening() {
+    let dir = folder("reload");
+    let source = dir.join("demo.mp4");
+    make_video(&source);
+    let opened = project::open_or_create(&source).unwrap();
+
+    project::update(&source, |p| Ok(p.add_clip(Some("new".into()), 0.5, 1.5, true))).unwrap();
+    let again = project::reload(&opened).unwrap();
+    assert_eq!(again.project.clips[0].name, "new");
+    assert_eq!(again.facts, opened.facts);
+
+    // A clip that runs past the end of the source is refused, as when opening.
+    let text = std::fs::read_to_string(&opened.path).unwrap();
+    std::fs::write(&opened.path, text.replace("\"out\": 1.5", "\"out\": 9.5")).unwrap();
+    let why = project::reload(&again).unwrap_err().to_string();
+    assert!(why.contains("not a valid LoopCut project") && why.contains("source length"), "{why}");
+}
+
+#[test]
+fn reloading_a_project_that_now_names_another_source_probes_that_one() {
+    let dir = folder("reload-source");
+    let (short, long) = (dir.join("short.mp4"), dir.join("long.mp4"));
+    make_video(&short);
+    let out = Command::new(find_tool("ffmpeg").unwrap())
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=4"])
+        .arg(&long)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let opened = project::open_or_create(&short).unwrap();
+    let text = std::fs::read_to_string(&opened.path).unwrap();
+    std::fs::write(&opened.path, text.replace("short.mp4", "long.mp4")).unwrap();
+    assert_eq!(project::reload(&opened).unwrap().facts.length, 4.0);
+}
