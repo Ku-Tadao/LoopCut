@@ -166,4 +166,11 @@ describe('drawing a crop', () => {
     escape()
     expect(app.selection).toBeNull()
   })
+
+  it('Escape in the middle of a drag drops the drag, so letting go draws nothing', () => {
+    toggleCropMode()
+    crop.drag = { from: { x: 0.2, y: 0.2 }, to: { x: 0.5, y: 0.6 }, bounds: { left: 0, top: 0 } }
+    escape()
+    expect(crop.drag).toBeNull()
+  })
 })

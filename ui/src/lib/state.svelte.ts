@@ -5,6 +5,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import * as backend from './api'
 import { onProjectChanged, openSource, pickSource, type Changed, type Crop, type Opened, type Project, type SettingsPatch } from './api'
 import { loopBack, newClip, nudged, setIn, setOut, type Range } from './edit'
+import { type Point } from './crop'
 import { History } from './history'
 import { patchFor } from './settings'
 import { stepFrame } from './timeline'
@@ -31,6 +32,8 @@ export const player = $state({
 export const crop = $state({
   /** C was pressed: the next drag on the picture draws a crop. */
   drawing: false,
+  /** The drag in progress, in fractions of the picture, with where the capture area was when it began. */
+  drag: null as { from: Point; to: Point; bounds: { left: number; top: number } } | null,
 })
 
 /** The states the project has been in this session, for undo and redo. Starts over per source. */
@@ -113,12 +116,18 @@ export const changeSettings = (clipId: string | null, change: SettingsPatch) =>
 /** Sets the crop of the selected clip, or of the project when no clip is selected; null clears it. */
 export const setCrop = (box: Crop | null) => changeSettings(selectedClip()?.id ?? null, patchFor('crop', box))
 
-export const toggleCropMode = () => (crop.drawing = !crop.drawing)
+export function toggleCropMode() {
+  crop.drawing = !crop.drawing
+  crop.drag = null
+}
 
 /** Escape: stops drawing a crop if that is what is going on, else deselects. */
 export function escape() {
-  if (crop.drawing) crop.drawing = false
-  else select(null)
+  if (crop.drawing) {
+    crop.drawing = false
+    // Letting go after Escape must not draw the crop that was cancelled.
+    crop.drag = null
+  } else select(null)
 }
 
 /** Waits until the edits asked for so far are written to the file. */
