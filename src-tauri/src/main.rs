@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cli;
+mod mcp;
 
 fn main() {
     // Any argument means the command line: parse before Tauri exists so `--help`, `--version`

@@ -1,13 +1,13 @@
 //! The command line: parses arguments, calls the core, prints the result. It holds no edit or
-//! validation logic. Later tickets add `export`, `recents` and `mcp` here.
+//! validation logic.
 
 use clap::{Args, Parser, Subcommand};
 use loopcut_core::export::{self, Progress};
 use loopcut_core::project::{
     self, ClipChange, Crop, Field, Format, Loaded, Overrides, SettingsChange,
 };
-use loopcut_core::{Error, Result, media};
-use serde_json::{Value, json};
+use loopcut_core::{Error, Result, media, recents};
+use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +49,10 @@ pub enum Command {
     /// Export every clip whose export is on, or one clip, as files. Ctrl-C cancels and removes
     /// the unfinished file.
     Export(ExportArgs),
+    /// Print the projects opened lately, most recent first, one path per line.
+    Recents,
+    /// Run the MCP server on stdin and stdout, for an agent in Claude Desktop or Claude Code.
+    Mcp,
 }
 
 #[derive(Subcommand)]
@@ -259,8 +263,21 @@ pub fn run(command: Command, json: bool) -> i32 {
 
 fn execute(command: Command, json: bool) -> Result<()> {
     match command {
+        Command::Recents => {
+            let projects = recents::default_file()
+                .map(|file| recents::list(&file))
+                .unwrap_or_default();
+            if json {
+                println!("{}", json!({ "projects": projects }));
+            }
+            for project in projects.iter().filter(|_| !json) {
+                println!("{}", project.display());
+            }
+        }
+        Command::Mcp => crate::mcp::serve()?,
         Command::Init { source } => {
             let loaded = project::create(&source)?;
+            remember(&loaded);
             print(
                 json,
                 &loaded,
@@ -270,6 +287,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
         }
         Command::Show { path } => {
             let loaded = project::open(&path)?;
+            remember(&loaded);
             print(json, &loaded, None, describe(&loaded));
         }
         Command::Info { path } => {
@@ -322,11 +340,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 out_point,
                 export: switch(export, no_export),
             };
-            if change.name.is_none()
-                && in_point.is_none()
-                && out_point.is_none()
-                && change.export.is_none()
-            {
+            if change.is_empty() {
                 return Err(nothing_to_change(
                     "--in, --out, --name, --export or --no-export",
                 ));
@@ -377,14 +391,7 @@ fn execute(command: Command, json: bool) -> Result<()> {
                 crop: s.crop.map(Some).or(s.no_crop.then_some(None)),
                 reset: s.reset,
             };
-            if change.format.is_none()
-                && change.width.is_none()
-                && change.fps.is_none()
-                && change.size_target_mb.is_none()
-                && change.audio.is_none()
-                && change.crop.is_none()
-                && change.reset.is_empty()
-            {
+            if change.is_empty() {
                 return Err(nothing_to_change(
                     "--format, --width, --fps, --size-target, --audio, --no-audio, --crop, --no-crop or --reset",
                 ));
@@ -448,19 +455,23 @@ fn execute(command: Command, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn nothing_to_change(options: &str) -> Error {
+/// Puts a project on the recents list. The list is only a convenience, so a failure to write it
+/// never fails what the user asked for.
+pub(crate) fn remember(loaded: &Loaded) {
+    if let Some(file) = recents::default_file() {
+        let path = std::path::absolute(&loaded.path).unwrap_or_else(|_| loaded.path.clone());
+        let _ = recents::add(&file, &path);
+    }
+}
+
+pub(crate) fn nothing_to_change(options: &str) -> Error {
     Error(format!("nothing to change: give at least one of {options}"))
 }
 
 /// One line for a success without `--json`, or the project and its source facts with it.
 fn print(json: bool, loaded: &Loaded, id: Option<&str>, line: String) {
     if json {
-        let mut report: Value =
-            json!({ "path": loaded.path, "project": loaded.project, "facts": loaded.facts });
-        if let Some(id) = id {
-            report["id"] = id.into();
-        }
-        println!("{report}");
+        println!("{}", loaded.report(id));
     } else {
         println!("{line}");
     }
