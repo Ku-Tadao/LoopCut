@@ -8,19 +8,18 @@
 </script>
 
 <section aria-label="Export">
-  <h2>Export</h2>
+  <h2 class="heading">Export <span>beside the video</span></h2>
   <div class="buttons">
-    <button disabled={exporting.running} onclick={press(() => startExport(null))}>Export all</button>
-    <button disabled={exporting.running || !clip} onclick={press(() => startExport(clip!.id))}>Export selected clip</button>
+    <button class="btn" disabled={exporting.running} onclick={press(() => startExport(null))}>Export all</button>
+    <button class="btn" disabled={exporting.running || !clip} onclick={press(() => startExport(clip!.id))}>Export selected</button>
   </div>
-  <p class="note">Ctrl/Cmd+E exports the selected clip, or all. Files go beside the video.</p>
 
   {#if exporting.running}
     <div class="running" role="status">
       <!-- No value yet (a GIF reads the whole clip for its colours first): a bar that moves, not one stuck at 0. -->
       <progress max="100" value={exporting.progress?.percent || undefined}></progress>
       <span data-testid="export-progress">{exporting.progress ? progressText(exporting.progress) : 'Starting…'}</span>
-      <button onclick={press(cancel)}>Cancel</button>
+      <button class="btn" onclick={press(cancel)}>Cancel</button>
     </div>
   {:else if result}
     <div class="result" role="status" data-testid="export-result">
@@ -38,48 +37,42 @@
         <p class="note">Done: {result.exported.length} {result.exported.length === 1 ? 'file' : 'files'}.</p>
       {/if}
       {#if result.exported.length}
-        <button onclick={press(openFolder)}>Open folder</button>
+        <button class="btn" onclick={press(openFolder)}>Open folder</button>
       {/if}
     </div>
   {/if}
 </section>
 
 <style>
-  section {
-    display: grid;
-    gap: 6px;
-  }
-  h2 {
-    margin: 14px 0 2px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #8a8a96;
-  }
   .buttons {
-    display: flex;
-    gap: 6px;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
   .note {
     margin: 0;
     font-size: 11px;
-    color: #8a8a96;
+    color: var(--mu);
   }
   .running,
   .result {
     display: grid;
-    gap: 6px;
-    padding: 8px;
-    background: #26262e;
-    border-radius: 6px;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 10px;
+    border: 1px solid var(--ln);
+    border-radius: var(--rad);
+    background: var(--bg);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .running span {
+    font-size: 12px;
   }
   progress {
     width: 100%;
+    height: 4px;
+    accent-color: var(--ac);
   }
   .file {
     display: grid;
@@ -89,12 +82,12 @@
     overflow-wrap: anywhere;
   }
   .size {
-    font: 11px ui-monospace, monospace;
-    color: #9a9aa6;
+    font: 11px var(--num);
+    color: var(--mu);
   }
   .error {
     margin: 0;
-    color: #ff8a96;
+    color: var(--mark);
     overflow-wrap: anywhere;
   }
 </style>

@@ -1,20 +1,14 @@
 <script lang="ts">
-  import { NUDGES } from './edit'
   import ExportPanel from './ExportPanel.svelte'
   import ExportSettings from './ExportSettings.svelte'
-  import {
-    app,
-    changeBookmark,
-    changeClip,
-    nudgeSelected,
-    press,
-    removeSelected,
-    seek,
-    select,
-  } from './state.svelte'
+  import Icon from './Icon.svelte'
+  import { effective } from './settings'
+  import { app, changeBookmark, changeClip, press, removeSelected, seek, select } from './state.svelte'
+  import Thumb from './Thumb.svelte'
   import { formatTime } from './timeline'
 
   const project = $derived(app.opened!.project)
+  const length = $derived(app.opened!.facts.length)
   const isSelected = (kind: 'clip' | 'bookmark', id: string) =>
     app.selection?.kind === kind && app.selection.id === id
   const clip = $derived(
@@ -24,7 +18,8 @@
     app.selection?.kind === 'bookmark' ? project.bookmarks.find((b) => b.id === app.selection!.id) : undefined,
   )
 
-  const sign = (seconds: number) => (seconds > 0 ? '+' : '−') + Math.abs(seconds)
+  /** A time as the list has room for it: to the tenth of a second. */
+  const tenths = (seconds: number) => formatTime(seconds).slice(0, -2)
 
   /** Saves a new name when the field is left or Enter is pressed. If the core refuses it, the field shows the saved name again. */
   function rename(event: Event, save: (name: string) => Promise<unknown>, saved: string) {
@@ -36,24 +31,17 @@
 <aside>
   {#if clip}
     <section class="editor" aria-label="Selected clip">
-      <input
-        aria-label="Clip name"
-        value={clip.name}
-        onchange={(e) => rename(e, (name) => changeClip(clip.id, { name }), clip.name)}
-        onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      />
-      {#each ['in', 'out'] as const as edge (edge)}
-        <div class="nudge">
-          <b>{edge}</b>
-          {#each NUDGES.filter((s) => s < 0) as seconds (seconds)}
-            <button onclick={press(() => nudgeSelected(edge, seconds))}>{sign(seconds)}</button>
-          {/each}
-          <span class="at">{formatTime(clip[edge])}</span>
-          {#each NUDGES.filter((s) => s > 0) as seconds (seconds)}
-            <button onclick={press(() => nudgeSelected(edge, seconds))}>{sign(seconds)}</button>
-          {/each}
-        </div>
-      {/each}
+      <h2 class="heading">Selected clip <span>{(clip.out - clip.in).toFixed(3)} s</span></h2>
+      <div class="named">
+        <input
+          class="field"
+          aria-label="Clip name"
+          value={clip.name}
+          onchange={(e) => rename(e, (name) => changeClip(clip.id, { name }), clip.name)}
+          onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <button class="ib" title="Delete clip (Del)" aria-label="Delete clip" onclick={press(removeSelected)}><Icon name="trash" /></button>
+      </div>
       <label class="check">
         <input
           type="checkbox"
@@ -66,57 +54,68 @@
         />
         Export this clip
       </label>
-      <button onclick={press(removeSelected)}>Delete clip</button>
     </section>
   {:else if bookmark}
     <section class="editor" aria-label="Selected bookmark">
-      <input
-        aria-label="Bookmark name"
-        value={bookmark.name}
-        onchange={(e) => rename(e, (name) => changeBookmark(bookmark.id, { name }), bookmark.name)}
-        onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      />
-      <span class="at">{formatTime(bookmark.at)}</span>
-      <button onclick={press(removeSelected)}>Delete bookmark</button>
+      <h2 class="heading">Selected bookmark <span>{formatTime(bookmark.at)}</span></h2>
+      <div class="named">
+        <input
+          class="field"
+          aria-label="Bookmark name"
+          value={bookmark.name}
+          onchange={(e) => rename(e, (name) => changeBookmark(bookmark.id, { name }), bookmark.name)}
+          onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <button class="ib" title="Delete bookmark (Del)" aria-label="Delete bookmark" onclick={press(removeSelected)}><Icon name="trash" /></button>
+      </div>
     </section>
   {/if}
 
-  <h2>Clips</h2>
-  {#each project.clips as clip (clip.id)}
-    <button
-      class="row"
-      class:selected={isSelected('clip', clip.id)}
-      onclick={() => {
-        select({ kind: 'clip', id: clip.id })
-        seek(clip.in)
-      }}
-    >
-      <span class="name">{clip.name}</span>
-      <span class="times">
-        {formatTime(clip.in)} to {formatTime(clip.out)} ({(clip.out - clip.in).toFixed(3)} s)
-      </span>
-      {#if !clip.export}<span class="note">not exported</span>{/if}
-    </button>
-  {:else}
-    <p class="empty">No clips yet.</p>
-  {/each}
+  <section>
+    <h2 class="heading">Clips <span>{project.clips.length}</span></h2>
+    {#each project.clips as clip (clip.id)}
+      <button
+        class="row"
+        class:selected={isSelected('clip', clip.id)}
+        class:off={!clip.export}
+        onclick={() => {
+          select({ kind: 'clip', id: clip.id })
+          seek(clip.in)
+        }}
+      >
+        <Thumb time={clip.in} {length} />
+        <span class="about">
+          <b>{clip.name}</b>
+          <small>{tenths(clip.in)} – {tenths(clip.out)} · {(clip.out - clip.in).toFixed(1)} s</small>
+        </span>
+        <span class="tag" title={clip.export ? undefined : 'Not exported'}>{clip.export ? effective(project, clip).format : 'off'}</span>
+      </button>
+    {:else}
+      <p class="empty">No clips yet. Drag on the timeline, or press N.</p>
+    {/each}
+  </section>
 
-  <h2>Bookmarks</h2>
-  {#each project.bookmarks as bookmark (bookmark.id)}
-    <button
-      class="row"
-      class:selected={isSelected('bookmark', bookmark.id)}
-      onclick={() => {
-        select({ kind: 'bookmark', id: bookmark.id })
-        seek(bookmark.at)
-      }}
-    >
-      <span class="name">{bookmark.name}</span>
-      <span class="times">{formatTime(bookmark.at)}</span>
-    </button>
-  {:else}
-    <p class="empty">No bookmarks yet.</p>
-  {/each}
+  <section>
+    <h2 class="heading">Bookmarks <span>{project.bookmarks.length}</span></h2>
+    {#each project.bookmarks as bookmark (bookmark.id)}
+      <button
+        class="row mark"
+        class:selected={isSelected('bookmark', bookmark.id)}
+        onclick={() => {
+          select({ kind: 'bookmark', id: bookmark.id })
+          seek(bookmark.at)
+        }}
+      >
+        <Icon name="mark" />
+        <span class="about">
+          <b>{bookmark.name}</b>
+          <small>{formatTime(bookmark.at)}</small>
+        </span>
+      </button>
+    {:else}
+      <p class="empty">No bookmarks yet. Press B at a moment worth finding again.</p>
+    {/each}
+  </section>
 
   <ExportSettings />
   <ExportPanel />
@@ -125,94 +124,88 @@
 <style>
   aside {
     overflow-y: auto;
-    padding: 0 10px 10px;
     min-width: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--ln);
   }
-  h2 {
-    margin: 14px 0 6px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #8a8a96;
+  aside > :global(section) {
+    padding: 16px;
+    border-bottom: 1px solid var(--ln);
   }
-  .row {
-    display: grid;
-    gap: 2px;
-    width: 100%;
-    margin-bottom: 2px;
-    padding: 6px 8px;
-    text-align: left;
-    color: inherit;
-    font: inherit;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  .row:hover {
-    background: #26262e;
-  }
-  .row.selected {
-    background: #3a2a10;
-    border-color: #f59e0b;
-  }
-  .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .times,
-  .note {
-    font: 11px ui-monospace, monospace;
-    color: #9a9aa6;
-  }
-  .editor {
-    display: grid;
-    gap: 8px;
-    margin-top: 10px;
-    padding: 8px;
-    background: #26262e;
-    border: 1px solid #f59e0b;
-    border-radius: 6px;
-  }
-  .editor input:not([type='checkbox']) {
-    font: inherit;
-    color: inherit;
-    padding: 4px 6px;
-    background: #1b1b1f;
-    border: 1px solid #44444f;
-    border-radius: 4px;
-  }
-  .nudge {
+  .named {
     display: flex;
-    gap: 4px;
-    align-items: center;
-  }
-  .nudge b {
-    width: 2.2em;
-    font-weight: 600;
-    text-transform: uppercase;
-    font-size: 11px;
-    color: #8a8a96;
-  }
-  .nudge button {
-    padding: 2px 5px;
-    font: 11px ui-monospace, monospace;
-  }
-  .at {
-    flex: 1;
-    text-align: center;
-    font: 12px ui-monospace, monospace;
+    gap: 6px;
   }
   .check {
     display: flex;
-    gap: 6px;
+    gap: 8px;
     align-items: center;
+    margin-top: 10px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 11px;
+    align-items: center;
+    width: 100%;
+    padding: 7px;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--rad);
+    transition: background 0.12s;
+  }
+  .row.mark {
+    grid-template-columns: 16px minmax(0, 1fr);
+    padding: 6px 7px;
+  }
+  .row.mark :global(svg) {
+    color: var(--mark);
+  }
+  .row:hover {
+    background: var(--r);
+  }
+  .row.selected {
+    background: var(--r);
+    border-color: var(--ac);
+  }
+  .row.off .about,
+  .row.off :global(canvas) {
+    opacity: 0.5;
+  }
+  .about {
+    display: grid;
+    min-width: 0;
+  }
+  .about b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .about small {
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mu);
+    font: 11px var(--num);
+  }
+  .tag {
+    padding: 3px 7px;
+    border: 1px solid var(--ln2);
+    border-radius: 2px;
+    color: var(--mu);
+    font: 600 10px var(--num);
+    text-transform: uppercase;
+  }
+  .row.selected .tag {
+    border-color: var(--ac);
+    color: var(--ac);
   }
   .empty {
-    margin: 4px 0;
+    margin: 0;
     font-size: 12px;
-    color: #8a8a96;
+    color: var(--mu);
   }
 </style>

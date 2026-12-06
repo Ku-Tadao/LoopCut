@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { onFileDrop, startPath } from './lib/api'
-  import { exportSelectedOrAll, followExport } from './lib/export.svelte'
+  import { exporting, exportSelectedOrAll, followExport } from './lib/export.svelte'
+  import Icon from './lib/Icon.svelte'
   import Player from './lib/Player.svelte'
   import SidePanel from './lib/SidePanel.svelte'
   import {
     addBookmarkAtPlayhead,
     app,
+    crop,
     escape,
     followProject,
     markIn,
@@ -14,7 +16,6 @@
     newClipAtPlayhead,
     open,
     pickAndOpen,
-    player,
     press,
     redo,
     removeSelected,
@@ -25,8 +26,14 @@
   } from './lib/state.svelte'
   import Timeline from './lib/Timeline.svelte'
   import { formatTime } from './lib/timeline'
+  import Transport from './lib/Transport.svelte'
 
   let holdingFile = $state(false)
+
+  const MAC = navigator.userAgent.includes('Mac')
+  const facts = $derived(app.opened?.facts)
+  const toExport = $derived(app.opened?.project.clips.filter((clip) => clip.export).length ?? 0)
+  const oneClip = $derived(app.selection?.kind === 'clip')
 
   onMount(() => {
     const stops = [followProject(), followExport(), onFileDrop((holding) => (holdingFile = holding), (paths) => paths[0] && open(paths[0]))]
@@ -81,39 +88,59 @@
 
 <div class="window" class:holding={holdingFile}>
   <header>
-    <button onclick={press(pickAndOpen)}>Open video…</button>
+    <div class="logo"><i></i>LoopCut</div>
+    {#if app.opened && facts}
+      <div class="file">
+        <b>{app.opened.project.source}</b>
+        <small>{formatTime(facts.length)} · {facts.width}×{facts.height} · {Number(facts.fps.toFixed(2))} fps</small>
+      </div>
+    {/if}
+    <span class="gap"></span>
+    <button class="ib" title="Open video" aria-label="Open video" onclick={press(pickAndOpen)}><Icon name="open" /></button>
     {#if app.opened}
-      <span class="source">{app.opened.project.source}</span>
+      <button class="ib" title="Undo (Ctrl+Z)" aria-label="Undo" onclick={press(undo)}><Icon name="undo" /></button>
+      <button class="ib" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" onclick={press(redo)}><Icon name="redo" /></button>
+      <button
+        class="go"
+        title="Files go beside the video"
+        disabled={exporting.running || (!oneClip && !toExport)}
+        onclick={press(exportSelectedOrAll)}
+      >
+        <Icon name="export" />
+        {oneClip ? 'Export clip' : `Export ${toExport} ${toExport === 1 ? 'clip' : 'clips'}`}
+        <kbd>{MAC ? '⌘E' : 'Ctrl E'}</kbd>
+      </button>
     {/if}
   </header>
 
   {#if app.problem}
     <div class="problem" role="alert">
       <span>{app.problem}</span>
-      <button class="dismiss" aria-label="Dismiss" onclick={() => (app.problem = null)}>×</button>
+      <button class="ib" aria-label="Dismiss" onclick={() => (app.problem = null)}><Icon name="close" /></button>
     </div>
   {/if}
 
   {#if app.opened}
     <main>
+      <nav aria-label="Tools">
+        <button class="ib" class:cur={!crop.drawing} title="Select (Esc)" aria-label="Select" onclick={press(escape)}><Icon name="select" /></button>
+        <button class="ib" title="New clip at the playhead (N)" aria-label="New clip" onclick={press(newClipAtPlayhead)}><Icon name="clip" /></button>
+        <button class="ib" title="Bookmark at the playhead (B)" aria-label="Bookmark" onclick={press(addBookmarkAtPlayhead)}><Icon name="mark" /></button>
+        <button class="ib" class:on={crop.drawing} title="Draw a crop (C)" aria-label="Draw a crop" aria-pressed={crop.drawing} onclick={press(toggleCropMode)}><Icon name="crop" /></button>
+      </nav>
       <Player />
       <SidePanel />
     </main>
     <footer>
-      <div class="transport">
-        <button onclick={press(togglePlay)}>{player.playing ? 'Pause' : 'Play'}</button>
-        <button aria-label="Back one frame" onclick={press(() => step(-1))}>‹</button>
-        <button aria-label="Forward one frame" onclick={press(() => step(1))}>›</button>
-        <span class="time">{formatTime(player.time)} / {formatTime(app.opened.facts.length)}</span>
-        <span class="hint">Space play · I O in/out · N clip · B bookmark · C crop · Del delete · Ctrl+Z undo · Ctrl+E export · , . frame · wheel zoom</span>
-      </div>
+      <Transport />
       <Timeline />
     </footer>
   {:else}
     <div class="welcome">
-      <p>Open a video to start cutting it.</p>
-      <button class="primary" onclick={press(pickAndOpen)}>Open video…</button>
-      <p class="or">or drop one on this window</p>
+      <div class="logo big"><i></i></div>
+      <h1>Cut a video into loops</h1>
+      <p>Open a video, or drop one on this window.</p>
+      <button class="go" onclick={press(pickAndOpen)}><Icon name="open" />Open video</button>
     </div>
   {/if}
 
@@ -123,83 +150,111 @@
 </div>
 
 <style>
-  :global(html, body, #app) {
-    margin: 0;
-    height: 100%;
-    background: #1b1b1f;
-    color: #e6e6ea;
-    font: 13px system-ui, sans-serif;
-  }
-  :global(button) {
-    font: inherit;
-    color: inherit;
-    padding: 4px 10px;
-    background: #2c2c35;
-    border: 1px solid #44444f;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  :global(button:hover) {
-    background: #363642;
-  }
   .window {
     display: flex;
     flex-direction: column;
     height: 100%;
     position: relative;
-    overflow: hidden;
   }
   header {
+    flex: none;
     display: flex;
-    gap: 12px;
     align-items: center;
-    padding: 8px 10px;
+    gap: 8px;
+    height: 48px;
+    padding: 0 12px;
+    background: var(--panel);
+    box-shadow: var(--hi);
+    border-bottom: 1px solid var(--ln);
   }
-  .source {
-    color: #9a9aa6;
+  .logo {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    padding-right: 14px;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .logo i {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 2px;
+    background: var(--ac);
+  }
+  .logo i::before {
+    content: '';
+    width: 10px;
+    height: 10px;
+    border: 2.5px solid var(--ink);
+    border-right-color: transparent;
+    border-radius: 50%;
+    transform: rotate(-45deg);
+  }
+  .file {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    min-width: 0;
+    padding-left: 14px;
+    border-left: 1px solid var(--ln2);
+  }
+  .file b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .file small {
+    flex: none;
+    color: var(--mu);
+    font: 11px var(--num);
+  }
+  .gap {
+    flex: 1;
+  }
+  .go {
+    margin-left: 6px;
   }
   .problem {
+    flex: none;
     display: flex;
     justify-content: space-between;
     gap: 12px;
     align-items: center;
-    margin: 0 10px 8px;
-    padding: 8px 12px;
-    background: #4a1d24;
-    border: 1px solid #b4414f;
-    border-radius: 6px;
-  }
-  .dismiss {
-    padding: 0 8px;
-    background: transparent;
-    border: 0;
-    font-size: 16px;
+    padding: 4px 6px 4px 14px;
+    background: #ff5d7314;
+    border-bottom: 1px solid #ff5d7366;
+    user-select: text;
+    -webkit-user-select: text;
   }
   main {
     flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: 49px minmax(0, 1fr) 324px;
     grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
-  footer {
+  nav {
     display: grid;
-    gap: 8px;
-    padding: 10px;
-  }
-  .transport {
-    display: flex;
     gap: 6px;
-    align-items: center;
+    align-content: start;
+    padding: 10px 8px;
+    background: var(--bg);
+    border-right: 1px solid var(--ln);
   }
-  .time {
-    margin-left: 8px;
-    font: 13px ui-monospace, monospace;
+  nav .cur {
+    background: var(--r);
+    color: var(--tx);
   }
-  .hint {
-    margin-left: auto;
-    font-size: 11px;
-    color: #8a8a96;
+  footer {
+    flex: none;
+    background: var(--panel);
+    box-shadow: var(--hi);
+    border-top: 1px solid var(--ln);
   }
   .welcome {
     flex: 1;
@@ -207,20 +262,34 @@
     place-content: center;
     justify-items: center;
     gap: 10px;
+    background: var(--stage);
+  }
+  .welcome h1 {
+    margin: 14px 0 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
   .welcome p {
-    margin: 0;
+    margin: 0 0 14px;
+    color: var(--mu);
   }
-  .primary {
-    padding: 8px 18px;
-    background: #3b82f6;
-    border-color: #60a5fa;
+  .logo.big {
+    padding: 0;
   }
-  .or {
-    color: #8a8a96;
+  .logo.big i {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--rad);
+    box-shadow: 0 0 40px -6px var(--ac);
+  }
+  .logo.big i::before {
+    width: 20px;
+    height: 20px;
+    border-width: 5px;
   }
   .holding {
-    outline: 2px dashed #60a5fa;
+    outline: 1.5px dashed var(--ac);
     outline-offset: -6px;
   }
   .drop {
@@ -229,7 +298,8 @@
     display: grid;
     place-items: center;
     font-size: 20px;
-    background: #1b1b1fcc;
+    font-weight: 600;
+    background: #0f1012d9;
     pointer-events: none;
   }
 </style>

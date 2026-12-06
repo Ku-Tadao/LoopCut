@@ -4,6 +4,7 @@
   import { app, changeSettings, crop, press, selectedClip, setCrop, toggleCropMode } from './state.svelte'
 
   const FORMATS = ['gif', 'webp', 'webm', 'mp4'] as const
+  const NAMES = { gif: 'GIF', webp: 'WebP', webm: 'WebM', mp4: 'MP4' }
   /** What the size target is when it is switched back on and the project has none to give. */
   const DEFAULT_TARGET_MB = 10
 
@@ -37,62 +38,62 @@
     {#if isOverridden(clip, field)}
       <button class="reset" title="Use the project's value again" onclick={press(() => reset(field))}>reset</button>
     {:else}
-      <span class="inherited">project's</span>
+      <i class="inherited">project's</i>
     {/if}
   {/if}
 {/snippet}
 
+{#snippet number(field: 'width' | 'fps' | 'sizeTargetMb', unit: string, min: string, step: string)}
+  <div class="cell">
+    <div class="label"><label for={field}>{LABELS[field]}</label>{@render source(field)}</div>
+    <div class="unit">
+      <input
+        id={field}
+        class="field"
+        type="number"
+        {min}
+        {step}
+        disabled={settings[field] === null}
+        value={settings[field] ?? ''}
+        onchange={(e) => commit(e, field, settings[field])}
+        onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      <span>{unit}</span>
+    </div>
+  </div>
+{/snippet}
+
 <section aria-label="Export settings">
-  <h2>{clip ? `Export settings of ${clip.name}` : 'Export settings of the project'}</h2>
+  <h2 class="heading">Export settings <span>{clip ? clip.name : 'whole project'}</span></h2>
 
-  <div class="row">
-    <label for="format">Format</label>
-    <select id="format" value={settings.format} onchange={(e) => { const box = e.currentTarget; box.blur(); void save('format', box.value as (typeof FORMATS)[number]).then((done) => !done && (box.value = settings.format)) }}>
-      {#each FORMATS as format (format)}<option value={format}>{format.toUpperCase()}</option>{/each}
-    </select>
-    {@render source('format')}
+  <div class="label"><span>Format</span>{@render source('format')}</div>
+  <div class="seg" role="group" aria-label="Format">
+    {#each FORMATS as format (format)}
+      <button aria-pressed={settings.format === format} onclick={press(() => settings.format !== format && save('format', format))}>
+        {NAMES[format]}
+      </button>
+    {/each}
   </div>
 
-  <div class="row">
-    <label for="width">Width (px)</label>
-    <input id="width" type="number" min="1" step="1" value={settings.width} onchange={(e) => commit(e, 'width', settings.width)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-    {@render source('width')}
+  <div class="cells">
+    {@render number('width', 'px', '1', '1')}
+    {@render number('fps', 'fps', '1', '1')}
+    {@render number('sizeTargetMb', 'MB', '0.1', '0.5')}
+    <label class="check low">
+      <input
+        type="checkbox"
+        checked={settings.sizeTargetMb === null}
+        onchange={(e) => {
+          const box = e.currentTarget
+          box.blur()
+          void save('sizeTargetMb', box.checked ? null : (project.settings.sizeTargetMb ?? DEFAULT_TARGET_MB)).then((done) => !done && (box.checked = settings.sizeTargetMb === null))
+        }}
+      />
+      No size target
+    </label>
   </div>
 
-  <div class="row">
-    <label for="fps">Frame rate</label>
-    <input id="fps" type="number" min="1" step="1" value={settings.fps} onchange={(e) => commit(e, 'fps', settings.fps)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-    {@render source('fps')}
-  </div>
-
-  <div class="row">
-    <label for="target">Size target (MB)</label>
-    <input
-      id="target"
-      type="number"
-      min="0.1"
-      step="0.5"
-      disabled={settings.sizeTargetMb === null}
-      value={settings.sizeTargetMb ?? ''}
-      onchange={(e) => commit(e, 'sizeTargetMb', settings.sizeTargetMb)}
-      onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-    />
-    {@render source('sizeTargetMb')}
-  </div>
-  <label class="check">
-    <input
-      type="checkbox"
-      checked={settings.sizeTargetMb === null}
-      onchange={(e) => {
-        const box = e.currentTarget
-        box.blur()
-        void save('sizeTargetMb', box.checked ? null : (project.settings.sizeTargetMb ?? DEFAULT_TARGET_MB)).then((done) => !done && (box.checked = settings.sizeTargetMb === null))
-      }}
-    />
-    No size target
-  </label>
-
-  <div class="row">
+  <div class="line">
     <label class="check">
       <input
         type="checkbox"
@@ -107,81 +108,136 @@
     </label>
     {@render source('audio')}
   </div>
-  <p class="note">
-    {#if !app.opened!.facts.hasAudio}This video has no sound.{:else if settings.format === 'gif' || settings.format === 'webp'}Only WebM and MP4 keep sound.{/if}
-  </p>
+  {#if !app.opened!.facts.hasAudio}
+    <p class="note">This video has no sound.</p>
+  {:else if settings.format === 'gif' || settings.format === 'webp'}
+    <p class="note">Only WebM and MP4 keep sound.</p>
+  {/if}
 
-  <div class="row">
-    <span class="label">Crop</span>
+  <div class="label crop"><span>Crop</span>{@render source('crop')}</div>
+  <div class="line">
     <span class="value" data-testid="crop-text">{settings.crop ? percent(settings.crop) : 'none'}</span>
-    {@render source('crop')}
-  </div>
-  <div class="row buttons">
-    <button class:on={crop.drawing} onclick={press(toggleCropMode)}>Draw crop (C)</button>
-    <button disabled={!settings.crop} onclick={press(() => setCrop(null))}>Clear crop</button>
+    <button class="btn" class:on={crop.drawing} onclick={press(toggleCropMode)}>Draw</button>
+    <button class="btn" disabled={!settings.crop} onclick={press(() => setCrop(null))}>Clear</button>
   </div>
 </section>
 
 <style>
-  section {
-    display: grid;
-    gap: 6px;
-  }
-  h2 {
-    margin: 14px 0 2px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #8a8a96;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .row {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .row > label:not(.check),
   .label {
-    width: 7.5em;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 5px;
+    font-size: 11px;
+    color: var(--mu);
   }
-  input:not([type='checkbox']),
-  select {
-    width: 5.5em;
-    font: inherit;
-    color: inherit;
-    padding: 3px 5px;
-    background: #1b1b1f;
-    border: 1px solid #44444f;
-    border-radius: 4px;
+  .label.crop {
+    margin-top: 14px;
   }
-  input:disabled {
-    opacity: 0.5;
+  .seg {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--ln);
+    border-radius: var(--rad);
+    background: var(--bg);
+  }
+  .seg button {
+    padding: 6px 0;
+    border: 0;
+    border-radius: var(--rad-s);
+    background: none;
+    color: var(--mu);
+    font-weight: 600;
+    transition: color 0.12s;
+  }
+  .seg button:hover {
+    color: var(--tx);
+  }
+  .seg button[aria-pressed='true'] {
+    background: var(--r2);
+    color: var(--tx);
+    box-shadow:
+      var(--hi),
+      0 1px 3px #0006;
+  }
+  .cells {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 8px;
+    margin-top: 12px;
+  }
+  .unit {
+    position: relative;
+  }
+  .unit input {
+    padding-right: 34px;
+    font-family: var(--num);
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  .unit input::-webkit-inner-spin-button {
+    appearance: none;
+  }
+  .unit span {
+    position: absolute;
+    right: 10px;
+    top: 8px;
+    color: var(--mu);
+    font: 12px var(--num);
+    pointer-events: none;
   }
   .check {
     display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .check.low {
+    align-self: end;
+    height: 32px;
+    font-size: 12px;
+  }
+  .line {
+    display: flex;
     gap: 6px;
     align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+  }
+  .label + .line {
+    margin-top: 0;
   }
   .inherited,
   .note {
     font-size: 11px;
-    color: #8a8a96;
+    font-style: normal;
+    color: var(--mu);
+  }
+  .inherited {
+    opacity: 0.7;
   }
   .note {
-    margin: 0;
+    margin: 6px 0 0;
   }
   .value {
-    font: 11px ui-monospace, monospace;
+    flex: 1;
+    font: 11px var(--num);
   }
   .reset {
-    padding: 0 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ac);
     font-size: 11px;
   }
-  .buttons button.on {
-    background: #3b82f6;
-    border-color: #60a5fa;
+  .reset:hover {
+    text-decoration: underline;
+  }
+  .btn.on {
+    background: var(--ac);
+    border-color: var(--ac);
+    color: var(--ink);
   }
 </style>
