@@ -741,7 +741,19 @@ fn save(path: &Path, project: &Project) -> Result<()> {
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(&temp, path)
+        drop(file);
+        // On Windows a rename over a file that another save, the window's watcher or a reader
+        // holds open for a moment is refused with "Access denied". Try again briefly.
+        let mut tries = 0;
+        loop {
+            match std::fs::rename(&temp, path) {
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 50 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                done => return done,
+            }
+        }
     };
     write().map_err(|e| {
         let _ = std::fs::remove_file(&temp);
