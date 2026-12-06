@@ -1,6 +1,9 @@
 //! Facts about a source video, read with ffprobe.
 
-use crate::{Error, Result, ffmpeg::find_tool};
+use crate::{
+    Error, Result,
+    ffmpeg::{find_tool, no_window},
+};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::process::Command;
@@ -43,11 +46,7 @@ pub fn probe(source: &Path) -> Result<SourceFacts> {
             "-i",
         ])
         .arg(source);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flash from the GUI exe
-    }
+    no_window(&mut command);
     let out = command
         .output()
         .map_err(|e| Error(format!("cannot run ffprobe: {e}")))?;

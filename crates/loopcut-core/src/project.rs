@@ -180,7 +180,7 @@ impl Overrides {
     }
 
     /// These overrides on top of `base`.
-    fn over(&self, base: &Settings) -> Settings {
+    pub fn over(&self, base: &Settings) -> Settings {
         Settings {
             format: self.format.unwrap_or(base.format),
             width: self.width.unwrap_or(base.width),
@@ -469,7 +469,7 @@ fn whole(what: &str, value: Option<i64>, rule: &str) -> Result<Option<u32>> {
         .transpose()
 }
 
-fn check_settings(who: &str, s: &Overrides) -> Result<()> {
+pub(crate) fn check_settings(who: &str, s: &Overrides) -> Result<()> {
     if s.width == Some(0) {
         return Err(broke(format!("{who}: width is 0"), RULE_WIDTH));
     }
