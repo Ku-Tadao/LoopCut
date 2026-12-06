@@ -3,9 +3,10 @@
 
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as backend from './api'
-import { onProjectChanged, openSource, pickSource, type Changed, type Opened, type Project } from './api'
+import { onProjectChanged, openSource, pickSource, type Changed, type Crop, type Opened, type Project, type SettingsPatch } from './api'
 import { loopBack, newClip, nudged, setIn, setOut, type Range } from './edit'
 import { History } from './history'
+import { patchFor } from './settings'
 import { stepFrame } from './timeline'
 
 export interface Selection {
@@ -25,6 +26,11 @@ export const player = $state({
   time: 0,
   playing: false,
   video: null as HTMLVideoElement | null,
+})
+
+export const crop = $state({
+  /** C was pressed: the next drag on the picture draws a crop. */
+  drawing: false,
 })
 
 /** The states the project has been in this session, for undo and redo. Starts over per source. */
@@ -97,8 +103,26 @@ const edit = <T extends Opened>(request: (projectFile: string) => Promise<T>) =>
 
 const length = () => app.opened?.facts.length ?? 0
 
-const selectedClip = () =>
+export const selectedClip = () =>
   app.selection?.kind === 'clip' ? app.opened?.project.clips.find((c) => c.id === app.selection!.id) : undefined
+
+/** Changes the export settings of the project (`clipId` null) or of one clip. Undo takes it back like any edit. */
+export const changeSettings = (clipId: string | null, change: SettingsPatch) =>
+  edit((file) => backend.setSettings(file, clipId, change))
+
+/** Sets the crop of the selected clip, or of the project when no clip is selected; null clears it. */
+export const setCrop = (box: Crop | null) => changeSettings(selectedClip()?.id ?? null, patchFor('crop', box))
+
+export const toggleCropMode = () => (crop.drawing = !crop.drawing)
+
+/** Escape: stops drawing a crop if that is what is going on, else deselects. */
+export function escape() {
+  if (crop.drawing) crop.drawing = false
+  else select(null)
+}
+
+/** Waits until the edits asked for so far are written to the file. */
+export const settled = () => inTurn(async () => {})
 
 export async function addClip(range: Range) {
   const added = await edit((file) => backend.addClip(file, range.in, range.out))

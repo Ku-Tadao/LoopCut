@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { onFileDrop, startPath } from './lib/api'
+  import { exportSelectedOrAll, followExport } from './lib/export.svelte'
   import Player from './lib/Player.svelte'
   import SidePanel from './lib/SidePanel.svelte'
   import {
     addBookmarkAtPlayhead,
     app,
+    escape,
     followProject,
     markIn,
     markOut,
@@ -16,8 +18,8 @@
     press,
     redo,
     removeSelected,
-    select,
     step,
+    toggleCropMode,
     togglePlay,
     undo,
   } from './lib/state.svelte'
@@ -27,7 +29,7 @@
   let holdingFile = $state(false)
 
   onMount(() => {
-    const stops = [followProject(), onFileDrop((holding) => (holdingFile = holding), (paths) => paths[0] && open(paths[0]))]
+    const stops = [followProject(), followExport(), onFileDrop((holding) => (holdingFile = holding), (paths) => paths[0] && open(paths[0]))]
     startPath().then((path) => {
       if (path) void open(path)
     })
@@ -39,9 +41,11 @@
     if (event.altKey || target.closest('input, textarea, select') || !app.opened) return
     const key = event.key.toLowerCase()
     if (event.ctrlKey || event.metaKey) {
-      if (key !== 'z') return
+      if (key !== 'z' && key !== 'e') return
       event.preventDefault()
-      void (event.shiftKey ? redo() : undo())
+      if (key === 'e') {
+        if (!event.repeat) void exportSelectedOrAll()
+      } else void (event.shiftKey ? redo() : undo())
       return
     }
     const action: Record<string, () => unknown> = {
@@ -52,9 +56,10 @@
       o: markOut,
       n: newClipAtPlayhead,
       b: addBookmarkAtPlayhead,
+      c: toggleCropMode,
       delete: removeSelected,
       backspace: removeSelected, // the Delete key of a Mac keyboard
-      escape: () => select(null),
+      escape,
     }
     const run = action[key]
     if (run) {
@@ -93,7 +98,7 @@
         <button aria-label="Back one frame" onclick={press(() => step(-1))}>‹</button>
         <button aria-label="Forward one frame" onclick={press(() => step(1))}>›</button>
         <span class="time">{formatTime(player.time)} / {formatTime(app.opened.facts.length)}</span>
-        <span class="hint">Space play · I O in/out · N clip · B bookmark · Del delete · Ctrl+Z undo · , . frame · wheel zoom</span>
+        <span class="hint">Space play · I O in/out · N clip · B bookmark · C crop · Del delete · Ctrl+Z undo · Ctrl+E export · , . frame · wheel zoom</span>
       </div>
       <Timeline />
     </footer>

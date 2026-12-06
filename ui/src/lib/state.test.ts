@@ -5,12 +5,28 @@ vi.mock('./api', () => ({
   openSource: vi.fn(),
   restoreProject: vi.fn(),
   addBookmark: vi.fn(),
+  setSettings: vi.fn(),
   onProjectChanged: vi.fn(),
   pickSource: vi.fn(),
 }))
 
 import * as api from './api'
-import { addBookmarkAtPlayhead, app, loopSelected, onPause, open, player, redo, select, undo } from './state.svelte'
+import {
+  addBookmarkAtPlayhead,
+  app,
+  changeSettings,
+  crop,
+  escape,
+  loopSelected,
+  onPause,
+  open,
+  player,
+  redo,
+  select,
+  setCrop,
+  toggleCropMode,
+  undo,
+} from './state.svelte'
 
 const project = (marks: number) => ({
   version: 1,
@@ -109,5 +125,45 @@ describe('undo and redo', () => {
     expect(restored()).toEqual([3, 2, 1])
     await redo()
     expect(restored()).toEqual([3, 2, 1, 2])
+  })
+})
+
+describe('drawing a crop', () => {
+  const box = { x: 0.1, y: 0.2, w: 0.5, h: 0.4 }
+  beforeEach(() => {
+    vi.mocked(api.setSettings).mockReset()
+    vi.mocked(api.setSettings).mockResolvedValue(opened(0))
+    crop.drawing = false
+  })
+
+  it('sets the crop of the selected clip', async () => {
+    await setCrop(box)
+    expect(api.setSettings).toHaveBeenCalledWith('a.mp4.loopcut.json', 'c1', { crop: box })
+  })
+
+  it('sets the crop of the project when nothing is selected, or only a bookmark is', async () => {
+    select(null)
+    await setCrop(box)
+    select({ kind: 'bookmark', id: 'b0' })
+    await setCrop(null)
+    expect(vi.mocked(api.setSettings).mock.calls.map(([, clip, change]) => [clip, change])).toEqual([
+      [null, { crop: box }],
+      [null, { noCrop: true }],
+    ])
+  })
+
+  it('goes through the same queue as other edits, so undo can take it back', async () => {
+    await changeSettings('c1', { fps: 10 })
+    expect(api.setSettings).toHaveBeenCalledWith('a.mp4.loopcut.json', 'c1', { fps: 10 })
+  })
+
+  it('is asked for with C, which Escape takes back before it deselects anything', () => {
+    toggleCropMode()
+    expect(crop.drawing).toBe(true)
+    escape()
+    expect(crop.drawing).toBe(false)
+    expect(app.selection).toEqual({ kind: 'clip', id: 'c1' })
+    escape()
+    expect(app.selection).toBeNull()
   })
 })

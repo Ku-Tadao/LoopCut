@@ -1,5 +1,7 @@
 <script lang="ts">
   import { NUDGES } from './edit'
+  import ExportPanel from './ExportPanel.svelte'
+  import ExportSettings from './ExportSettings.svelte'
   import {
     app,
     changeBookmark,
@@ -78,6 +80,9 @@
       <button onclick={press(removeSelected)}>Delete bookmark</button>
     </section>
   {/if}
+
+  <ExportSettings />
+  <ExportPanel />
 
   <h2>Clips</h2>
   {#each project.clips as clip (clip.id)}
