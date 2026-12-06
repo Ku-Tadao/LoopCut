@@ -700,7 +700,23 @@ fn checked(path: PathBuf, project: Project, facts: SourceFacts) -> Result<Loaded
 /// Opens the project for `arg`, applies `edit` to it, checks every rule and saves it. If `edit`
 /// or a rule refuses, the file on disk is not touched.
 pub fn update<T>(arg: &Path, edit: impl FnOnce(&mut Project) -> Result<T>) -> Result<(Loaded, T)> {
-    let mut loaded = open(arg)?;
+    save_edited(open(arg)?, edit)
+}
+
+/// `update` for a project that is already open: its file is read again but the source is probed
+/// again only if the file now names another one (probing takes a while, and an app that edits
+/// on every gesture cannot wait for it).
+pub fn update_open<T>(
+    previous: &Loaded,
+    edit: impl FnOnce(&mut Project) -> Result<T>,
+) -> Result<(Loaded, T)> {
+    save_edited(reload(previous)?, edit)
+}
+
+fn save_edited<T>(
+    mut loaded: Loaded,
+    edit: impl FnOnce(&mut Project) -> Result<T>,
+) -> Result<(Loaded, T)> {
     let result = edit(&mut loaded.project)?;
     loaded.project.validate(loaded.facts.length)?;
     save(&loaded.path, &loaded.project)?;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { cannotPlay, forgetPreview, preview } from './preview.svelte'
-  import { app, player, sourceUrl, togglePlay } from './state.svelte'
+  import { app, loopSelected, onPause, player, sourceUrl, togglePlay } from './state.svelte'
 
   let video: HTMLVideoElement
 
@@ -18,6 +18,7 @@
     // The playhead follows the picture. A frame-by-frame loop is smoother than `timeupdate`.
     let frame = requestAnimationFrame(function tick() {
       if (!video.seeking) player.time = video.currentTime
+      loopSelected()
       frame = requestAnimationFrame(tick)
     })
     return () => {
@@ -35,7 +36,7 @@
     src={preview.url ?? sourceUrl()}
     onclick={togglePlay}
     onplay={() => (player.playing = true)}
-    onpause={() => (player.playing = false)}
+    onpause={onPause}
     onerror={cannotPlay}
     onloadedmetadata={() => video.videoWidth === 0 && cannotPlay()}
     playsinline

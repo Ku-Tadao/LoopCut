@@ -4,14 +4,22 @@
   import Player from './lib/Player.svelte'
   import SidePanel from './lib/SidePanel.svelte'
   import {
+    addBookmarkAtPlayhead,
     app,
     followProject,
+    markIn,
+    markOut,
+    newClipAtPlayhead,
     open,
     pickAndOpen,
     player,
+    press,
+    redo,
+    removeSelected,
     select,
     step,
     togglePlay,
+    undo,
   } from './lib/state.svelte'
   import Timeline from './lib/Timeline.svelte'
   import { formatTime } from './lib/timeline'
@@ -28,25 +36,32 @@
 
   function keydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
-    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input, textarea, select')) return
-    if (!app.opened) return
-    const action: Record<string, () => void> = {
+    if (event.altKey || target.closest('input, textarea, select') || !app.opened) return
+    const key = event.key.toLowerCase()
+    if (event.ctrlKey || event.metaKey) {
+      if (key !== 'z') return
+      event.preventDefault()
+      void (event.shiftKey ? redo() : undo())
+      return
+    }
+    const action: Record<string, () => unknown> = {
       ' ': togglePlay,
       ',': () => step(-1),
       '.': () => step(1),
-      Escape: () => select(null),
+      i: markIn,
+      o: markOut,
+      n: newClipAtPlayhead,
+      b: addBookmarkAtPlayhead,
+      delete: removeSelected,
+      backspace: removeSelected, // the Delete key of a Mac keyboard
+      escape: () => select(null),
     }
-    const run = action[event.key]
+    const run = action[key]
     if (run) {
       event.preventDefault()
-      run()
+      // A held key repeats: only frame stepping should, not an edit or play/pause.
+      if (!event.repeat || key === ',' || key === '.') void run()
     }
-  }
-
-  /** A button keeps focus after a click, and then Space would press it again instead of playing. */
-  const press = (action: () => void) => (event: MouseEvent) => {
-    ;(event.currentTarget as HTMLElement).blur()
-    action()
   }
 </script>
 
@@ -78,7 +93,7 @@
         <button aria-label="Back one frame" onclick={press(() => step(-1))}>‹</button>
         <button aria-label="Forward one frame" onclick={press(() => step(1))}>›</button>
         <span class="time">{formatTime(player.time)} / {formatTime(app.opened.facts.length)}</span>
-        <span class="hint">Space play · , . step a frame · wheel zoom · shift+wheel pan</span>
+        <span class="hint">Space play · I O in/out · N clip · B bookmark · Del delete · Ctrl+Z undo · , . frame · wheel zoom</span>
       </div>
       <Timeline />
     </footer>

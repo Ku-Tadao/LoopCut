@@ -1,6 +1,7 @@
 //! The window's backend: commands that wrap the core, and the watcher that tells the window when
 //! the project file changes. It holds no project state and no edit logic.
 
+use crate::edit;
 use crate::preview;
 use crate::watch::{self, Watching};
 use loopcut_core::media::SourceFacts;
@@ -14,7 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 /// A project as the window sees it.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Opened {
+pub(crate) struct Opened {
     /// The project file.
     path: PathBuf,
     source_path: PathBuf,
@@ -68,6 +69,7 @@ fn open_source(
     let path = std::path::absolute(&path).map_err(|e| e.to_string())?;
     let loaded = project::open_or_create(&path).map_err(|e| e.to_string())?;
     let loaded_now = loaded.clone();
+    edit::remember(&loaded_now);
     let opened = Opened::from(loaded);
     grant(&app, &opened.source_path)?;
     // The list is a convenience: not being able to write it must not stop the video opening.
@@ -102,7 +104,14 @@ pub fn run(start: Option<PathBuf>) {
             start_path,
             open_source,
             preview::make_preview,
-            preview::discard_preview
+            preview::discard_preview,
+            edit::add_clip,
+            edit::set_clip,
+            edit::remove_clip,
+            edit::add_bookmark,
+            edit::set_bookmark,
+            edit::remove_bookmark,
+            edit::restore,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LoopCut")

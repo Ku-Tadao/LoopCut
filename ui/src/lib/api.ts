@@ -62,6 +62,9 @@ export interface Opened {
   facts: SourceFacts
 }
 
+/** An edit that adds: the project, and the id the new clip or bookmark was given. */
+export type Edited = Opened & { id: string }
+
 /** The `project-changed` event: the project read afresh, or why it cannot be read. */
 export type Changed = Opened | { error: string }
 
@@ -70,6 +73,32 @@ export const startPath = () => invoke<string | null>('start_path')
 
 /** Opens a source or a project file, creating the project if there is none. Rejects with a message. */
 export const openSource = (path: string) => invoke<Opened>('open_source', { path })
+
+// Edits. Each is one core operation on the project file, written at once; each answers with the
+// project as saved, or rejects with the rule that refused it.
+
+export const addClip = (path: string, inPoint: number, outPoint: number) =>
+  invoke<Edited>('add_clip', { path, inPoint, outPoint })
+
+export const setClip = (
+  path: string,
+  id: string,
+  change: { name?: string; inPoint?: number; outPoint?: number; export?: boolean },
+) => invoke<Opened>('set_clip', { path, id, ...change })
+
+export const removeClip = (path: string, id: string) => invoke<Opened>('remove_clip', { path, id })
+
+export const addBookmark = (path: string, at: number) => invoke<Edited>('add_bookmark', { path, at })
+
+export const setBookmark = (path: string, id: string, change: { name?: string; at?: number }) =>
+  invoke<Opened>('set_bookmark', { path, id, ...change })
+
+export const removeBookmark = (path: string, id: string) =>
+  invoke<Opened>('remove_bookmark', { path, id })
+
+/** Writes a state of the project back to its file: undo and redo. */
+export const restoreProject = (path: string, project: Project) =>
+  invoke<Opened>('restore', { path, project })
 
 /** Asks for a video with the system's file picker; null if the user cancels. */
 export async function pickSource(): Promise<string | null> {
