@@ -69,6 +69,8 @@ loopcut --help
 
 In the window, open a video with the button, by dropping it on the window, or by naming it on the command line. Space plays and pauses, a click or drag on empty timeline space seeks, `,` and `.` step a frame, the wheel zooms at the cursor and shift+wheel pans. The window follows the Project file: an edit made by the command line or an Agent shows within a second. The Projects you opened lately are remembered (newest first, at most 20) in `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`), or in the folder named by `LOOPCUT_DATA_DIR`.
 
+**Recent projects.** The window starts with a list of the Projects opened lately, most recent first; pick one to go on with it. With a Project open, the LoopCut mark at the top left shows the same list, to switch to another or open another video.
+
 **Remove.** Right-click a Clip or Bookmark, on the timeline or in the side panel, and choose Remove; or select it and press Delete. Undo brings it back.
 
 **Crop.** Press `C`, then drag on the picture. With a Clip selected the Crop is that Clip's own; with nothing selected it is the Project's. The part that stays is drawn on the picture, with the rest dimmed, and the side panel can clear it (and, for a Clip, give back the Project's). Escape cancels a Crop you have not drawn yet.

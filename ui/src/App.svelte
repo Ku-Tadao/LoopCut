@@ -4,6 +4,7 @@
   import { exporting, exportSelectedOrAll, followExport, startExport } from './lib/export.svelte'
   import Icon from './lib/Icon.svelte'
   import Player from './lib/Player.svelte'
+  import Projects from './lib/Projects.svelte'
   import SidePanel from './lib/SidePanel.svelte'
   import {
     addBookmarkAtPlayhead,
@@ -30,6 +31,8 @@
   import Transport from './lib/Transport.svelte'
 
   let holdingFile = $state(false)
+  /** The list of recent projects, slid over an open project by the logo. With nothing open it is always there. */
+  let showProjects = $state(false)
 
   const MAC = navigator.userAgent.includes('Mac')
   const facts = $derived(app.opened?.facts)
@@ -46,6 +49,10 @@
 
   function keydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
+    if (showProjects && event.key === 'Escape') {
+      showProjects = false
+      return
+    }
     if (event.altKey || !app.opened) return
     if (menu.at) {
       menu.at = null
@@ -92,12 +99,24 @@
 <svelte:window
   onkeydown={keydown}
   onblur={() => (menu.at = null)}
-  onpointerdown={(e) => !(e.target as Element).closest('.menu') && (menu.at = null)}
+  onpointerdown={(e) => {
+    const on = e.target as Element
+    if (!on.closest('.menu')) menu.at = null
+    if (!on.closest('.drawer, .logo')) showProjects = false
+  }}
 />
 
 <div class="window" class:holding={holdingFile}>
   <header>
-    <div class="logo"><i></i>LoopCut</div>
+    <button
+      class="logo"
+      title="Recent projects"
+      aria-expanded={showProjects || !app.opened}
+      disabled={!app.opened}
+      onclick={press(() => (showProjects = !showProjects))}
+    >
+      <i></i>LoopCut
+    </button>
     {#if app.opened && facts}
       <div class="file">
         <b>{app.opened.project.source}</b>
@@ -144,12 +163,18 @@
       <Transport />
       <Timeline />
     </footer>
+    {#if showProjects}
+      <div class="drawer"><Projects onpick={() => (showProjects = false)} /></div>
+    {/if}
   {:else}
-    <div class="welcome">
-      <div class="logo big"><i></i></div>
-      <h1>Cut a video into loops</h1>
-      <p>Open a video, or drop one on this window.</p>
-      <button class="go" onclick={press(pickAndOpen)}><Icon name="open" />Open video</button>
+    <div class="start">
+      <Projects />
+      <div class="welcome">
+        <div class="logo big"><i></i></div>
+        <h1>Cut a video into loops</h1>
+        <p>Open a video, or drop one on this window.</p>
+        <button class="go" onclick={press(pickAndOpen)}><Icon name="open" />Open video</button>
+      </div>
     </div>
   {/if}
 
@@ -194,11 +219,24 @@
     display: flex;
     gap: 9px;
     align-items: center;
-    padding-right: 14px;
+    height: 32px;
+    margin-left: -6px;
+    padding: 0 14px 0 6px;
+    border: 0;
+    border-radius: var(--rad-s);
+    background: none;
+    transition: background 0.12s;
     font-weight: 700;
     font-size: 11px;
     letter-spacing: 0.16em;
     text-transform: uppercase;
+  }
+  button.logo:not(:disabled):hover,
+  button.logo[aria-expanded='true']:not(:disabled) {
+    background: var(--r);
+  }
+  button.logo:disabled {
+    opacity: 1;
   }
   .logo i {
     width: 22px;
@@ -279,6 +317,20 @@
     box-shadow: var(--hi);
     border-top: 1px solid var(--ln);
   }
+  .start {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  .drawer {
+    position: absolute;
+    left: 0;
+    top: 48px;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    box-shadow: 24px 0 60px #000a;
+  }
   .welcome {
     flex: 1;
     display: grid;
@@ -298,6 +350,8 @@
     color: var(--mu);
   }
   .logo.big {
+    height: auto;
+    margin: 0;
     padding: 0;
   }
   .logo.big i {

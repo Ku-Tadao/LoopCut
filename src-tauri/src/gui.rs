@@ -54,6 +54,12 @@ fn start_path(start: State<StartPath>) -> Option<PathBuf> {
     start.0.clone()
 }
 
+/// The projects opened lately, most recent first, for the window's list.
+#[tauri::command]
+fn recent_projects() -> Vec<PathBuf> {
+    recents::default_file().map(|file| recents::list(&file)).unwrap_or_default()
+}
+
 /// Lets the webview play `source`. It may only play files granted at run time, never a whole folder.
 pub(crate) fn grant(app: &AppHandle, source: &Path) -> Result<(), String> {
     app.asset_protocol_scope().allow_file(source).map_err(|e| e.to_string())
@@ -106,6 +112,7 @@ pub fn run(start: Option<PathBuf>) {
         .invoke_handler(tauri::generate_handler![
             start_path,
             open_source,
+            recent_projects,
             preview::make_preview,
             preview::discard_preview,
             edit::add_clip,
