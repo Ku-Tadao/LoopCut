@@ -1,0 +1,360 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LoopCut trim timeline — PROTOTYPE</title>
+<!--
+  PROTOTYPE. Throwaway. Not the app.
+  Question: what should trimming clips out of a vertical phone recording feel like?
+  Three variants of the trim screen, switchable via ?variant=A|B|C or the pill at the bottom.
+    A  Bottom strip       one zoomable horizontal timeline, drag on empty space scrubs
+    B  Clip cards         no global timeline to zoom; each clip gets its own auto-zoomed strip and nudge buttons
+    C  Vertical timeline  time runs downward beside the tall video; drag on empty space creates a clip
+  Run: double-click this file. State is in memory only.
+  sample.mp4 is not committed. Recreate it with:
+    ffmpeg -f lavfi -i testsrc2=s=540x1170:r=30:d=90 -c:v libx264 -crf 30 -pix_fmt yuv420p -g 30 sample.mp4
+  or use "Open video" to load a real recording.
+-->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f1115; color: #d7dce4; font: 13px system-ui, sans-serif; height: 100vh; overflow: hidden; }
+  button, input, label { font: inherit; }
+  button { background: #262b36; color: inherit; border: 1px solid #3a4150; border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+  button:hover { background: #303746; }
+  button.on { background: #b45309; border-color: #f59e0b; }
+  input[type=text] { background: transparent; color: inherit; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; width: 9em; }
+  input[type=text]:hover, input[type=text]:focus { border-color: #3a4150; outline: none; }
+  kbd { background: #262b36; border-radius: 3px; padding: 0 4px; font: 11px monospace; }
+  #app { height: 100vh; padding: 10px 10px 56px; display: grid; gap: 10px; }
+  .slot { min: 0; min-width: 0; min-height: 0; }
+
+  .stage { position: relative; display: inline-block; overflow: hidden; background: #000; line-height: 0; border-radius: 6px; }
+  .stage video { display: block; max-height: var(--vh, 60vh); max-width: 100%; }
+  .stage.cropping { cursor: crosshair; }
+  .cropbox { position: absolute; border: 2px solid #60a5fa; box-shadow: 0 0 0 9999px #000a; pointer-events: none; }
+  .cropbox.own { border-color: #fbbf24; }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .time { font: 13px monospace; min-width: 13em; }
+
+  .track { position: relative; background: #1b1f27; overflow: hidden; user-select: none; touch-action: none; border-radius: 6px; }
+  .track.hz { height: 64px; width: 100%; }
+  .track.hz.mini { height: 18px; margin-top: 4px; }
+  .track.vt { width: 170px; height: 100%; }
+  .clip { position: absolute; background: #3b82f655; border: 1px solid #60a5fa; cursor: grab; overflow: hidden; }
+  .clip.sel { background: #f59e0b55; border-color: #fbbf24; z-index: 2; }
+  .clip span { pointer-events: none; font-size: 11px; white-space: nowrap; position: absolute; left: 12px; top: 10px; }
+  .hz .clip { top: 18px; bottom: 4px; }
+  .hz.mini .clip { top: 2px; bottom: 2px; }
+  .vt .clip { left: 46px; right: 4px; }
+  .hd { position: absolute; background: #fff; opacity: .85; }
+  .mini .hd, .mini .clip span, .mini .tick { display: none; }
+  .hz .hd { top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+  .hz .hd.in { left: 0; } .hz .hd.out { right: 0; }
+  .vt .hd { left: 0; right: 0; height: 8px; cursor: ns-resize; }
+  .vt .hd.in { top: 0; } .vt .hd.out { bottom: 0; }
+  .bm { position: absolute; background: #f43f5e; cursor: pointer; z-index: 3; }
+  .hz .bm { top: 0; bottom: 0; width: 4px; margin-left: -2px; }
+  .vt .bm { left: 0; right: 0; height: 4px; margin-top: -2px; }
+  .ph { position: absolute; background: #fff; pointer-events: none; z-index: 4; }
+  .hz .ph { top: 0; bottom: 0; width: 1px; }
+  .vt .ph { left: 0; right: 0; height: 1px; }
+  .tick { position: absolute; font: 10px monospace; color: #8892a0; pointer-events: none; line-height: 1.2; }
+  .hz .tick { top: 0; height: 100%; border-left: 1px solid #333a47; padding: 2px 0 0 3px; }
+  .vt .tick { left: 0; width: 100%; border-top: 1px solid #333a47; padding: 1px 0 0 3px; }
+  .viewwin { position: absolute; top: 0; bottom: 0; border: 1px solid #fff8; pointer-events: none; }
+
+  .side { overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  .row:hover { background: #1b1f27; }
+  .row.sel { background: #3a2a10; }
+  .row .t { font: 11px monospace; color: #9aa4b2; margin-left: auto; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #60a5fa; flex: none; }
+  .dot.bmk { background: #f43f5e; }
+  h4 { margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #8892a0; }
+  pre { margin: 0; background: #151820; border-radius: 6px; padding: 8px; font: 11px/1.35 monospace; color: #a8e0b0; overflow: auto; flex: none; max-height: 40vh; }
+  .card { background: #171a21; border: 1px solid #262b36; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .card.sel { border-color: #f59e0b; }
+  .card .track.hz { height: 48px; }
+  .card .hz .clip { top: 16px; }
+  .nudge { display: flex; align-items: center; gap: 4px; font: 12px monospace; }
+  .nudge b { width: 2.5em; font-weight: 400; color: #8892a0; }
+  .nudge .v { min-width: 5.5em; text-align: center; }
+  .hint { color: #8892a0; font-size: 11px; line-height: 1.6; }
+
+  /* A: stage + side on top, timeline across the bottom */
+  .vA { grid-template: minmax(0, 1fr) auto auto / auto minmax(0, 1fr); --vh: calc(100vh - 230px); }
+  .vA #bar, .vA #tl { grid-column: 1 / -1; }
+  /* B: stage left with overview under it, cards right */
+  .vB { grid-template: minmax(0, 1fr) / minmax(300px, auto) minmax(0, 1fr); --vh: calc(100vh - 200px); }
+  .vB #left { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .vB #left .track { width: 100%; height: 26px; flex: none; }
+  .vB #left .hz .clip { top: 2px; bottom: 2px; }
+  .vB #left .hd, .vB #left .clip span, .vB #left .tick { display: none; }
+  /* C: stage, vertical timeline, side */
+  .vC { grid-template: minmax(0, 1fr) / auto 170px minmax(0, 1fr); --vh: calc(100vh - 76px); }
+
+  #switch { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); background: #fde047; color: #111; border-radius: 99px;
+    padding: 4px 6px; display: flex; gap: 8px; align-items: center; font: 600 12px system-ui; box-shadow: 0 4px 18px #000a; z-index: 99; }
+  #switch button { background: #111; color: #fde047; border: 0; border-radius: 99px; width: 26px; height: 26px; padding: 0; }
+</style>
+
+<div id="app"></div>
+<div id="switch"><button id="prev">◀</button><span id="vlabel"></span><button id="next">▶</button></div>
+
+<script>
+const $ = (tag, props = {}, ...kids) => {
+  const [t, ...cls] = tag.split('.');
+  const e = document.createElement(t);
+  if (cls.length) e.className = cls.join(' ');
+  for (const k in props) {
+    if (k === 'data') Object.assign(e.dataset, props[k]);
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]);
+    else e[k] = props[k];
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== false));
+  return e;
+};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const r3 = t => Math.round(t * 1000) / 1000;
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+const MIN = 0.1; // shortest clip, seconds
+
+// ---- state: the project, shaped like the sidecar file would be ----
+const P = { source: 'sample.mp4', duration: 0, crop: null, clips: [], bookmarks: [] };
+let sel = null, nextId = 1, view = { a: 0, b: 1 }, cropMode = false, loop = true, dragging = false;
+const selClip = () => P.clips.find(c => c.id === sel);
+const app = document.getElementById('app');
+
+const video = $('video', { src: 'sample.mp4', muted: true, playsInline: true });
+const cropbox = $('div.cropbox');
+const stage = $('div.stage', {}, video, cropbox);
+const timeEl = $('span.time');
+
+function seek(t) {
+  video.currentTime = clamp(t, 0, P.duration);
+  const c = selClip();
+  if (c && (t < c.in || t > c.out)) sel = null;
+}
+function addClip(a, b) {
+  const c = { id: nextId++, name: 'clip ' + (P.clips.length + 1), in: a, out: Math.min(b, P.duration) };
+  P.clips.push(c); sel = c.id; return c;
+}
+function addBookmark() { P.bookmarks.push({ id: nextId++, name: 'bookmark ' + (P.bookmarks.length + 1), at: video.currentTime }); }
+function markIn() { const c = selClip(), t = video.currentTime; if (c) c.in = Math.min(t, c.out - MIN); else addClip(t, t + 3); }
+function markOut() { const c = selClip(), t = video.currentTime; if (c) c.out = Math.max(t, c.in + MIN); }
+function remove(id) { P.clips = P.clips.filter(c => c.id !== id); P.bookmarks = P.bookmarks.filter(b => b.id !== id); if (sel === id) sel = null; }
+function zoomAt(t, f) {
+  const span = clamp((view.b - view.a) * f, 1, P.duration);
+  const a = clamp(t - (t - view.a) * span / (view.b - view.a), 0, P.duration - span);
+  view = { a, b: a + span };
+}
+
+function drag(e, move, end) {
+  e.preventDefault(); dragging = true;
+  const mv = ev => { move(ev); render(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); dragging = false; end?.(); render(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+
+// ---- crop: draw a box on the picture; it belongs to the selected clip, or to the project when none is selected ----
+stage.addEventListener('pointerdown', e => {
+  if (!cropMode) { video.paused ? video.play() : video.pause(); return; }
+  const r = video.getBoundingClientRect(), target = selClip() ?? P;
+  const at = ev => [clamp((ev.clientX - r.left) / r.width, 0, 1), clamp((ev.clientY - r.top) / r.height, 0, 1)];
+  const [x0, y0] = at(e);
+  drag(e, ev => {
+    const [x, y] = at(ev);
+    target.crop = { x: r3(Math.min(x0, x)), y: r3(Math.min(y0, y)), w: r3(Math.abs(x - x0)), h: r3(Math.abs(y - y0)) };
+  }, () => { if (target.crop && (target.crop.w < 0.02 || target.crop.h < 0.02)) target.crop = null; cropMode = false; });
+});
+
+// ---- one time axis, horizontal or vertical; every variant is built from these ----
+function mkTrack(orient, win, o = {}) {
+  const el = $('div.track.' + orient + (o.mini ? '.mini' : ''));
+  const span = win.b - win.a, pos = orient === 'hz' ? 'left' : 'top', size = orient === 'hz' ? 'width' : 'height';
+  const pct = t => (t - win.a) / span * 100 + '%';
+  if (o.ruler) {
+    const step = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].find(s => span / s <= 12) ?? 300;
+    for (let t = Math.ceil(win.a / step) * step; t < win.b; t += step) {
+      const k = $('div.tick', { textContent: fmt(t).replace(/\.00$/, '') }); k.style[pos] = pct(t); el.append(k);
+    }
+  }
+  for (const c of P.clips) {
+    const d = $('div.clip' + (c.id === sel ? '.sel' : ''), { data: { clip: c.id } },
+      $('i.hd.in', { data: { edge: 'in' } }), $('span', { textContent: c.name }), $('i.hd.out', { data: { edge: 'out' } }));
+    d.style[pos] = pct(c.in); d.style[size] = (c.out - c.in) / span * 100 + '%'; el.append(d);
+  }
+  for (const b of P.bookmarks) { const d = $('div.bm', { title: b.name, data: { bm: b.id } }); d.style[pos] = pct(b.at); el.append(d); }
+  if (o.mini) { const w = $('div.viewwin'); w.style.left = view.a / P.duration * 100 + '%'; w.style.width = (view.b - view.a) / P.duration * 100 + '%'; el.append(w); }
+  el.append($('div.ph')); el._win = win; el._pos = pos;
+
+  el.addEventListener('pointerdown', e => {
+    const r = el.getBoundingClientRect(), len = orient === 'hz' ? r.width : r.height;
+    const tAt = ev => clamp(win.a + (orient === 'hz' ? ev.clientX - r.left : ev.clientY - r.top) / len * span, 0, P.duration);
+    const c = P.clips.find(c => c.id == e.target.closest('[data-clip]')?.dataset.clip);
+    const bm = P.bookmarks.find(b => b.id == e.target.dataset.bm), edge = e.target.dataset.edge;
+    if (c && edge) {            // drag an in/out point; the picture follows so you see the exact frame
+      sel = c.id;
+      drag(e, ev => { const t = tAt(ev); if (edge === 'in') c.in = Math.min(t, c.out - MIN); else c.out = Math.max(t, c.in + MIN); video.currentTime = edge === 'in' ? c.in : c.out; });
+    } else if (c) {             // drag the body; the clip keeps its length
+      sel = c.id; const off = tAt(e) - c.in, l = c.out - c.in;
+      drag(e, ev => { c.in = clamp(tAt(ev) - off, 0, P.duration - l); c.out = c.in + l; });
+    } else if (bm) {
+      drag(e, ev => { bm.at = tAt(ev); video.currentTime = bm.at; });
+    } else if (o.create) {      // drag on empty space draws a new clip; a plain click seeks
+      const t0 = tAt(e); let nc = null;
+      drag(e, ev => { const t = tAt(ev); if (!nc && Math.abs(t - t0) / span * len > 4) nc = addClip(t0, t0); if (nc) { nc.in = Math.min(t0, t); nc.out = Math.max(t0, t); video.currentTime = t; } },
+        () => { if (!nc) seek(t0); else if (nc.out - nc.in < MIN) nc.out = nc.in + MIN; });
+    } else {                    // drag on empty space scrubs
+      seek(tAt(e)); drag(e, ev => seek(tAt(ev)));
+    }
+    render();
+  });
+  if (o.zoom) el.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = el.getBoundingClientRect(), f = (orient === 'hz' ? e.clientX - r.left : e.clientY - r.top) / (orient === 'hz' ? r.width : r.height);
+    if (e.shiftKey) { const s = view.b - view.a, a = clamp(view.a + Math.sign(e.deltaY) * s * 0.15, 0, P.duration - s); view = { a, b: a + s }; }
+    else zoomAt(view.a + f * (view.b - view.a), e.deltaY < 0 ? 0.8 : 1.25);
+    render();
+  }, { passive: false });
+  return el;
+}
+
+// ---- shared pieces ----
+function toolbar() {
+  const btn = (label, fn, on) => $('button' + (on ? '.on' : ''), { textContent: label, onclick: () => { fn(); render(); } });
+  return [
+    btn(video.paused ? '▶ Play' : '❚❚ Pause', () => video.paused ? video.play() : video.pause()), timeEl,
+    btn('Mark in  I', markIn), btn('Mark out  O', markOut), btn('+ Clip  N', () => addClip(video.currentTime, video.currentTime + 3)),
+    btn('Bookmark  B', addBookmark),
+    btn(cropMode ? 'Draw crop on the picture…' : `Crop ${selClip() ? 'this clip' : 'project'}  C`, () => cropMode = !cropMode, cropMode),
+    (selClip() ?? P).crop && btn('Clear crop', () => (selClip() ?? P).crop = null),
+    $('label', {}, $('input', { type: 'checkbox', checked: loop, onchange: e => loop = e.target.checked }), ' loop selected clip'),
+    $('label', {}, $('button', { textContent: 'Open video', onclick: e => e.target.nextSibling.click() }),
+      $('input', { type: 'file', accept: 'video/*', hidden: true, onchange: e => { const f = e.target.files[0]; if (f) { P.source = f.name; video.src = URL.createObjectURL(f); } } })),
+  ];
+}
+const nameInput = x => $('input', { type: 'text', value: x.name, oninput: e => { x.name = e.target.value; refreshState(); }, onchange: render, onclick: e => e.stopPropagation() });
+const del = x => $('button', { textContent: '✕', onclick: e => { e.stopPropagation(); remove(x.id); render(); } });
+function clipRows() {
+  return P.clips.map(c => $('div.row' + (c.id === sel ? '.sel' : ''), { onclick: () => { sel = c.id; video.currentTime = c.in; render(); } },
+    $('i.dot'), nameInput(c), $('span.t', { textContent: `${fmt(c.in)} → ${fmt(c.out)}  (${(c.out - c.in).toFixed(2)}s)${c.crop ? '  crop' : ''}` }), del(c)));
+}
+function bookmarkRows() {
+  return P.bookmarks.map(b => $('div.row', { onclick: () => { seek(b.at); render(); } }, $('i.dot.bmk'), nameInput(b), $('span.t', { textContent: fmt(b.at) }), del(b)));
+}
+const stateJson = () => JSON.stringify({
+  source: P.source, crop: P.crop ?? undefined,
+  clips: P.clips.map(c => ({ name: c.name, in: r3(c.in), out: r3(c.out), crop: c.crop ?? undefined })),
+  bookmarks: P.bookmarks.map(b => ({ name: b.name, at: r3(b.at) })),
+}, null, 2);
+const statePre = () => $('pre', { id: 'state', textContent: stateJson() });
+const refreshState = () => { const p = document.getElementById('state'); if (p) p.textContent = stateJson(); };
+const hint = html => $('div.hint', { innerHTML: html });
+const KEYS = '<kbd>Space</kbd> play · <kbd>I</kbd>/<kbd>O</kbd> in/out at playhead · <kbd>N</kbd> clip · <kbd>B</kbd> bookmark · <kbd>C</kbd> crop · <kbd>,</kbd> <kbd>.</kbd> step a frame · <kbd>Del</kbd> remove · <kbd>Esc</kbd> deselect';
+const slot = id => document.getElementById(id);
+
+// ---- the three variants ----
+const cardWin = new Map(); // B: each card's window stays put while you drag inside it
+const variants = {
+  A: {
+    name: 'Bottom strip',
+    layout() { app.innerHTML = '<div id=st class=slot></div><div id=side class="slot side"></div><div id=bar class="slot bar"></div><div id=tl class=slot></div>'; },
+    update() {
+      slot('bar').replaceChildren(...toolbar().filter(Boolean));
+      slot('tl').replaceChildren(mkTrack('hz', view, { zoom: true, ruler: true }), mkTrack('hz', { a: 0, b: P.duration }, { mini: true }),
+        hint('Wheel zooms at the cursor, <kbd>Shift</kbd>+wheel pans. Drag empty space to scrub. ' + KEYS));
+      slot('side').replaceChildren($('h4', { textContent: 'Clips' }), ...clipRows(), $('h4', { textContent: 'Bookmarks' }), ...bookmarkRows(), $('h4', { textContent: 'Project file' }), statePre());
+    },
+  },
+  B: {
+    name: 'Clip cards',
+    layout() { app.innerHTML = '<div id=left class=slot><div id=st></div><div id=ov style="width:100%"></div><div id=bar class=bar></div></div><div id=side class="slot side"></div>'; },
+    update() {
+      slot('ov').replaceChildren(mkTrack('hz', { a: 0, b: P.duration }));
+      slot('bar').replaceChildren(...toolbar().filter(Boolean));
+      const cards = P.clips.map(c => {
+        if (!dragging || !cardWin.has(c.id)) { const pad = Math.max(1, (c.out - c.in) * 0.5); cardWin.set(c.id, { a: Math.max(0, c.in - pad), b: Math.min(P.duration, c.out + pad) }); }
+        const nudge = (label, key, lo, hi) => {
+          const step = d => $('button', { textContent: (d > 0 ? '+' : '−') + Math.abs(d), onclick: e => { e.stopPropagation(); c[key] = clamp(c[key] + d, lo(), hi()); sel = c.id; video.currentTime = c[key]; render(); } });
+          return $('div.nudge', {}, $('b', { textContent: label }), step(-0.5), step(-0.1), $('span.v', { textContent: fmt(c[key]) }), step(0.1), step(0.5),
+            $('button', { textContent: 'set to playhead', onclick: e => { e.stopPropagation(); c[key] = clamp(video.currentTime, lo(), hi()); sel = c.id; render(); } }));
+        };
+        return $('div.card' + (c.id === sel ? '.sel' : ''), { onclick: () => { if (sel !== c.id) { sel = c.id; video.currentTime = c.in; render(); } } },
+          $('div.row', {}, $('i.dot'), nameInput(c), $('span.t', { textContent: `${(c.out - c.in).toFixed(2)}s${c.crop ? ' · own crop' : ''}` }), del(c)),
+          mkTrack('hz', cardWin.get(c.id), { ruler: true }),
+          nudge('in', 'in', () => 0, () => c.out - MIN), nudge('out', 'out', () => c.in + MIN, () => P.duration));
+      });
+      slot('side').replaceChildren(hint('No timeline to zoom: each clip has its own strip, zoomed to fit. Start a clip with <b>Mark in</b> while nothing is selected. ' + KEYS),
+        ...cards, $('h4', { textContent: 'Bookmarks' }), ...bookmarkRows(), $('h4', { textContent: 'Project file' }), statePre());
+    },
+  },
+  C: {
+    name: 'Vertical timeline',
+    layout() { app.innerHTML = '<div id=st class=slot></div><div id=tl class=slot></div><div id=side class="slot side"><div id=bar class=bar></div><div id=rest class=side></div></div>'; },
+    update() {
+      slot('tl').replaceChildren(mkTrack('vt', view, { zoom: true, ruler: true, create: true }));
+      slot('bar').replaceChildren(...toolbar().filter(Boolean));
+      slot('rest').replaceChildren(hint('Time runs downward. <b>Drag on empty space to draw a clip</b>; click to seek. Wheel zooms, <kbd>Shift</kbd>+wheel pans. ' + KEYS),
+        $('h4', { textContent: 'Clips' }), ...clipRows(), $('h4', { textContent: 'Bookmarks' }), ...bookmarkRows(), $('h4', { textContent: 'Project file' }), statePre());
+    },
+  },
+};
+const keys = Object.keys(variants);
+let variant = new URLSearchParams(location.search).get('variant');
+if (!variants[variant]) variant = 'A';
+
+function setVariant(v) {
+  variant = v;
+  history.replaceState(null, '', '?variant=' + v);
+  document.getElementById('vlabel').textContent = `${v} (${variants[v].name})`;
+  app.className = 'v' + v;
+  variants[v].layout();
+  slot('st').append(stage);
+  render();
+}
+function render() {
+  if (!P.duration) return;
+  variants[variant].update();
+  const crop = selClip()?.crop ?? P.crop;
+  cropbox.style.display = crop ? '' : 'none';
+  cropbox.classList.toggle('own', !!selClip()?.crop);
+  if (crop) Object.assign(cropbox.style, { left: crop.x * 100 + '%', top: crop.y * 100 + '%', width: crop.w * 100 + '%', height: crop.h * 100 + '%' });
+  stage.classList.toggle('cropping', cropMode);
+}
+const cycle = d => setVariant(keys[(keys.indexOf(variant) + d + keys.length) % keys.length]);
+document.getElementById('prev').onclick = () => cycle(-1);
+document.getElementById('next').onclick = () => cycle(1);
+
+addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea, [contenteditable]')) return;
+  const k = e.key.toLowerCase();
+  const act = {
+    arrowleft: () => cycle(-1), arrowright: () => cycle(1),
+    ' ': () => video.paused ? video.play() : video.pause(),
+    i: markIn, o: markOut, n: () => addClip(video.currentTime, video.currentTime + 3), b: addBookmark, c: () => cropMode = !cropMode,
+    ',': () => seek(video.currentTime - 1 / 30), '.': () => seek(video.currentTime + 1 / 30),
+    delete: () => sel && remove(sel), backspace: () => sel && remove(sel), escape: () => { sel = null; cropMode = false; },
+  }[k];
+  if (act) { e.preventDefault(); act(); if (!k.startsWith('arrow')) render(); }
+});
+
+video.addEventListener('loadedmetadata', () => {
+  P.duration = video.duration; P.crop = null; P.clips = []; P.bookmarks = []; sel = null; view = { a: 0, b: P.duration };
+  if (P.source === 'sample.mp4') { addClip(5, 9); addClip(20, 26); sel = null; P.bookmarks.push({ id: nextId++, name: 'look here', at: 14 }); }
+  setVariant(variant);
+});
+video.addEventListener('play', render); video.addEventListener('pause', render);
+video.addEventListener('error', () => {
+  app.replaceChildren($('p', { style: 'padding:20px', textContent: 'No sample video here. Pick a video to start: ' },
+    $('input', { type: 'file', accept: 'video/*', onchange: e => { const f = e.target.files[0]; if (f) { P.source = f.name; video.src = URL.createObjectURL(f); } } })));
+});
+
+(function tick() {
+  const t = video.currentTime, c = selClip();
+  if (loop && c && !video.paused && !dragging && (t >= c.out || t < c.in - 0.05)) video.currentTime = c.in;
+  if (!video.paused && !dragging && variant !== 'B' && (t > view.b || t < view.a)) { const s = view.b - view.a, a = clamp(t, 0, P.duration - s); view = { a, b: a + s }; render(); }
+  for (const el of document.querySelectorAll('.track')) el.lastChild.style[el._pos] = (t - el._win.a) / (el._win.b - el._win.a) * 100 + '%';
+  timeEl.textContent = `${fmt(t)} / ${fmt(P.duration || 0)}`;
+  requestAnimationFrame(tick);
+})();
+</script>

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "timeline-prototype",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["-y", "http-server", "C:/Users/User/Desktop/ku-tadao/LoopCut/prototype/timeline", "-p", "4173", "-c-1"],
+      "port": 4173
+    }
+  ]
+}
