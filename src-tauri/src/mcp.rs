@@ -144,6 +144,8 @@ struct SettingsSet {
     fps: Option<i64>,
     /// Size target in MB (1 MB = 1,000,000 bytes).
     size_target_mb: Option<f64>,
+    /// No size target: exports are not limited in size. Not together with `size_target_mb`.
+    no_size_target: Option<bool>,
     /// Keep sound (WebM and MP4 only).
     audio: Option<bool>,
     /// Keep this part of the upright picture.
@@ -168,6 +170,10 @@ struct ExportArgs {
     width: Option<i64>,
     /// Frames per second (never above the source's).
     fps: Option<i64>,
+    /// Size target in MB (1 MB = 1,000,000 bytes): the file is made to fit under it.
+    size_target_mb: Option<f64>,
+    /// No size target: the file is not limited in size. Not together with `size_target_mb`.
+    no_size_target: Option<bool>,
     /// Keep sound (WebM and MP4 only).
     audio: Option<bool>,
     /// Keep this part of the upright picture.
@@ -189,17 +195,29 @@ fn changed(
     Ok(loaded.report(id.as_deref()).to_string())
 }
 
-/// `--crop` / `--no-crop` as the core wants it: `Some(Some(c))`, `Some(None)` or `None`.
+/// A value and its "none" switch as the core wants them: `Some(Some(v))`, `Some(None)` or `None`.
+fn choice<T>(
+    value: Option<T>,
+    none: Option<bool>,
+    (name, none_name): (&str, &str),
+) -> Result<Option<Option<T>>, String> {
+    match (value, none) {
+        (Some(_), Some(true)) => Err(format!("give either {name} or {none_name}, not both")),
+        (Some(v), _) => Ok(Some(Some(v))),
+        (None, Some(true)) => Ok(Some(None)),
+        (None, _) => Ok(None),
+    }
+}
+
 fn crop_choice(
     crop: Option<CropArg>,
     no_crop: Option<bool>,
 ) -> Result<Option<Option<Crop>>, String> {
-    match (crop, no_crop) {
-        (Some(_), Some(true)) => Err("give either crop or no_crop, not both".into()),
-        (Some(crop), _) => Ok(Some(Some(crop.into()))),
-        (None, Some(true)) => Ok(Some(None)),
-        (None, _) => Ok(None),
-    }
+    choice(crop.map(Crop::from), no_crop, ("crop", "no_crop"))
+}
+
+fn size_target_choice(mb: Option<f64>, none: Option<bool>) -> Result<Option<Option<f64>>, String> {
+    choice(mb, none, ("size_target_mb", "no_size_target"))
 }
 
 #[tool_router]
@@ -297,7 +315,7 @@ impl LoopCut {
     }
 
     #[tool(
-        description = "Change the export settings of the project (format, width, fps, size target, sound, crop), or with clip of one clip alone. Give at least one setting. Returns the changed project."
+        description = "Change the export settings of the project (format, width, fps, size target or no size target, sound, crop), or with clip of one clip alone. Give at least one setting. Returns the changed project."
     )]
     fn set_export_settings(&self, Parameters(a): Parameters<SettingsSet>) -> Reply {
         let change = (|| -> loopcut_core::Result<SettingsChange> {
@@ -305,7 +323,8 @@ impl LoopCut {
                 format: a.format.as_deref().map(str::parse).transpose()?,
                 width: a.width,
                 fps: a.fps,
-                size_target_mb: a.size_target_mb,
+                size_target_mb: size_target_choice(a.size_target_mb, a.no_size_target)
+                    .map_err(Error)?,
                 audio: a.audio,
                 crop: crop_choice(a.crop, a.no_crop).map_err(Error)?,
                 reset: a
@@ -319,7 +338,7 @@ impl LoopCut {
         .map_err(|e| e.0)?;
         if change.is_empty() {
             return Err(nothing_to_change(
-                "format, width, fps, size_target_mb, audio, crop, no_crop or reset",
+                "format, width, fps, size_target_mb, no_size_target, audio, crop, no_crop or reset",
             )
             .0);
         }
@@ -366,9 +385,9 @@ fn run_export(a: ExportArgs, cancel: &AtomicBool) -> Reply {
             .map_err(|e: Error| e.0)?,
         width: project::whole_width(a.width).map_err(|e| e.0)?,
         fps: project::whole_fps(a.fps).map_err(|e| e.0)?,
+        size_target_mb: size_target_choice(a.size_target_mb, a.no_size_target)?,
         audio: a.audio,
         crop: crop_choice(a.crop, a.no_crop)?,
-        ..Overrides::default()
     };
     let out_dir = a.out_dir.map(PathBuf::from);
     match export::export(

@@ -332,6 +332,16 @@ fn bookmarks_and_export_settings_can_be_changed_and_a_clip_removed() {
     assert_eq!(set["project"]["settings"]["format"], "webp");
     assert_eq!(set["project"]["settings"]["width"], 200);
     assert_eq!(set["project"]["settings"]["crop"]["w"], 0.5);
+    let sized = server.ok(
+        "set_export_settings",
+        json!({ "path": source, "size_target_mb": 2.5 }),
+    );
+    assert_eq!(sized["project"]["settings"]["sizeTargetMb"], 2.5);
+    let unsized_ = server.ok(
+        "set_export_settings",
+        json!({ "path": source, "no_size_target": true }),
+    );
+    assert!(unsized_["project"]["settings"]["sizeTargetMb"].is_null());
     let own = server.ok(
         "set_export_settings",
         json!({ "path": source, "clip": "c1", "no_crop": true, "fps": 10 }),

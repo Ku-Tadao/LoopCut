@@ -49,7 +49,8 @@ pub struct Settings {
     pub format: Format,
     pub width: u32,
     pub fps: u32,
-    pub size_target_mb: f64,
+    /// The largest file an export may be, in MB; `None`: no limit.
+    pub size_target_mb: Option<f64>,
     pub audio: bool,
     pub crop: Option<Crop>,
 }
@@ -60,7 +61,7 @@ impl Default for Settings {
             format: Format::Gif,
             width: 480,
             fps: 15,
-            size_target_mb: 10.0,
+            size_target_mb: Some(10.0),
             audio: false,
             crop: None,
         }
@@ -144,8 +145,13 @@ pub struct Overrides {
     pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fps: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size_target_mb: Option<f64>,
+    /// Absent: use the project's size target. `null`: no size target for this clip.
+    #[serde(
+        default,
+        deserialize_with = "present_even_if_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub size_target_mb: Option<Option<f64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio: Option<bool>,
     /// Absent: use the project's crop. `null`: no crop for this clip. A rectangle: this crop.
@@ -157,10 +163,10 @@ pub struct Overrides {
     pub crop: Option<Option<Crop>>,
 }
 
-fn present_even_if_null<'de, D: Deserializer<'de>>(
+fn present_even_if_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
-) -> std::result::Result<Option<Option<Crop>>, D::Error> {
-    Option::<Crop>::deserialize(d).map(Some)
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 impl Overrides {
@@ -247,7 +253,8 @@ pub struct SettingsChange {
     /// Signed so that a negative number reaches the rule and is refused by name.
     pub width: Option<i64>,
     pub fps: Option<i64>,
-    pub size_target_mb: Option<f64>,
+    /// `Some(None)` clears the size target.
+    pub size_target_mb: Option<Option<f64>>,
     pub audio: Option<bool>,
     /// `Some(None)` clears the crop.
     pub crop: Option<Option<Crop>>,
@@ -523,7 +530,7 @@ pub(crate) fn check_settings(who: &str, s: &Overrides) -> Result<()> {
     if s.fps == Some(0) {
         return Err(broke(format!("{who}: fps is 0"), RULE_FPS));
     }
-    if let Some(mb) = s.size_target_mb
+    if let Some(Some(mb)) = s.size_target_mb
         && !(mb.is_finite() && mb > 0.0)
     {
         return Err(broke(format!("{who}: size target is {mb} MB"), RULE_SIZE));
@@ -759,12 +766,62 @@ mod tests {
                 format: Format::Gif,
                 width: 480,
                 fps: 15,
-                size_target_mb: 10.0,
+                size_target_mb: Some(10.0),
                 audio: false,
                 crop: None
             }
         );
         p.validate(LENGTH).unwrap();
+    }
+
+    #[test]
+    fn the_size_target_can_be_cleared_on_the_project_and_on_a_clip_and_set_again() {
+        let change = |size_target_mb, reset| SettingsChange {
+            size_target_mb,
+            reset,
+            ..Default::default()
+        };
+        let mut p = project();
+        let id = p.add_clip(None, 1.0, 2.0, true);
+        p.set_settings(None, change(Some(None), vec![])).unwrap();
+        assert_eq!(p.settings.size_target_mb, None);
+        p.validate(LENGTH).unwrap();
+        // A clip can ask for a target the project does not have, and for none when it has one.
+        p.set_settings(Some(&id), change(Some(Some(2.5)), vec![]))
+            .unwrap();
+        assert_eq!(
+            p.clips[0].settings.over(&p.settings).size_target_mb,
+            Some(2.5)
+        );
+        p.set_settings(None, change(Some(Some(4.0)), vec![]))
+            .unwrap();
+        p.set_settings(Some(&id), change(Some(None), vec![]))
+            .unwrap();
+        assert_eq!(p.clips[0].settings.over(&p.settings).size_target_mb, None);
+        // Resetting takes the clip back to the project's, and the project back to 10 MB.
+        p.set_settings(Some(&id), change(None, vec![Field::SizeTarget]))
+            .unwrap();
+        assert_eq!(
+            p.clips[0].settings.over(&p.settings).size_target_mb,
+            Some(4.0)
+        );
+        p.set_settings(None, change(Some(None), vec![])).unwrap();
+        p.set_settings(None, change(None, vec![Field::SizeTarget]))
+            .unwrap();
+        assert_eq!(p.settings.size_target_mb, Some(10.0));
+    }
+
+    #[test]
+    fn a_size_target_of_null_means_none_and_survives_the_file() {
+        let json = r#"{"id":"c1","name":"x","in":1.0,"out":2.0,"export":true,"settings":{"sizeTargetMb":null}}"#;
+        let clip: Clip = serde_json::from_str(json).unwrap();
+        assert_eq!(clip.settings.size_target_mb, Some(None));
+        assert_eq!(serde_json::to_string(&clip).unwrap(), json);
+        let mut p = project();
+        p.settings.size_target_mb = None;
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(text.contains(r#""sizeTargetMb":null"#), "{text}");
+        assert_eq!(serde_json::from_str::<Project>(&text).unwrap(), p);
     }
 
     #[test]
@@ -928,7 +985,7 @@ mod tests {
                     p.set_settings(
                         None,
                         SettingsChange {
-                            size_target_mb: Some(mb),
+                            size_target_mb: Some(Some(mb)),
                             ..Default::default()
                         },
                     )
