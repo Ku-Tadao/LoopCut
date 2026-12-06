@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "windows/loopcut-cli.cmd": "loopcut-cli.cmd"
+    }
+  }
+}

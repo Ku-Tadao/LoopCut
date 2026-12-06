@@ -13,7 +13,8 @@ vi.mock('./api', () => ({
 }))
 
 import * as api from './api'
-import { cancel, exporting, exportSelectedOrAll, openFolder, startExport, takeProgress } from './export.svelte'
+import { cancel, exporting, exportSelectedOrAll, openFolder, shownResult, startExport, takeProgress } from './export.svelte'
+import { progressText } from './exporting'
 import { app, open, select } from './state.svelte'
 
 const opened = {
@@ -43,6 +44,7 @@ beforeEach(async () => {
   exporting.running = false
   exporting.progress = null
   exporting.result = null
+  exporting.resultOf = null
 })
 
 describe('exporting', () => {
@@ -116,8 +118,25 @@ describe('exporting', () => {
     expect(api.cancelExport).toHaveBeenCalled()
   })
 
+  it('shows the result only while its project is the one open', async () => {
+    vi.mocked(api.exportClips).mockResolvedValue(done())
+    await startExport(null)
+    expect(shownResult()?.exported).toHaveLength(1)
+    vi.mocked(api.openSource).mockResolvedValue({ ...opened, path: 'other.mp4.loopcut.json' })
+    await open('other.mp4')
+    expect(shownResult()).toBeNull()
+    await openFolder()
+    expect(api.revealFile).not.toHaveBeenCalled()
+  })
+
+  it('says a clip is being prepared until there is a percentage', () => {
+    expect(progressText({ ...progress, percent: 0 })).toBe('Clip 1 of 1, clip 1: preparing…')
+    expect(progressText(progress)).toBe('Clip 1 of 1, clip 1: 30%')
+  })
+
   it('shows the first exported file in its folder, and reports a refusal', async () => {
-    exporting.result = done()
+    vi.mocked(api.exportClips).mockResolvedValue(done())
+    await startExport(null)
     await openFolder()
     expect(api.revealFile).toHaveBeenCalledWith('C:\\v\\a-clip 1.gif')
     vi.mocked(api.revealFile).mockRejectedValue('no such file')

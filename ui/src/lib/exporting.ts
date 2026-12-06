@@ -9,6 +9,6 @@ export const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
 export const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(2)} MB`
 
 export function progressText(p: ExportProgress): string {
-  const text = `Clip ${p.index} of ${p.total}, ${p.name}: ${p.percent}%`
+  const text = `Clip ${p.index} of ${p.total}, ${p.name}: ${p.percent ? `${p.percent}%` : 'preparing…'}`
   return p.attempt > 1 ? `${text} (attempt ${p.attempt}, over the size target before)` : text
 }

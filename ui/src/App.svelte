@@ -38,14 +38,21 @@
 
   function keydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
-    if (event.altKey || target.closest('input, textarea, select') || !app.opened) return
+    if (event.altKey || !app.opened) return
     const key = event.key.toLowerCase()
-    if (event.ctrlKey || event.metaKey) {
-      if (key !== 'z' && key !== 'e') return
+    const field = target.closest<HTMLElement>('input, textarea, select')
+    if ((event.ctrlKey || event.metaKey) && key === 'e') {
       event.preventDefault()
-      if (key === 'e') {
-        if (!event.repeat) void exportSelectedOrAll()
-      } else void (event.shiftKey ? redo() : undo())
+      // Leaving the field saves what was typed in it, and the export waits for that save.
+      field?.blur()
+      if (!event.repeat) void exportSelectedOrAll()
+      return
+    }
+    if (field) return
+    if (event.ctrlKey || event.metaKey) {
+      if (key !== 'z') return
+      event.preventDefault()
+      void (event.shiftKey ? redo() : undo())
       return
     }
     const action: Record<string, () => unknown> = {

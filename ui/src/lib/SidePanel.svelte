@@ -81,9 +81,6 @@
     </section>
   {/if}
 
-  <ExportSettings />
-  <ExportPanel />
-
   <h2>Clips</h2>
   {#each project.clips as clip (clip.id)}
     <button
@@ -120,6 +117,9 @@
   {:else}
     <p class="empty">No bookmarks yet.</p>
   {/each}
+
+  <ExportSettings />
+  <ExportPanel />
 </aside>
 
 <style>

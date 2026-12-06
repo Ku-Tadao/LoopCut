@@ -15,7 +15,12 @@ export const exporting = $state({
   progress: null as ExportProgress | null,
   /** How the last export ended, until the next one starts. */
   result: null as ExportResult | null,
+  /** The project that result belongs to. */
+  resultOf: null as string | null,
 })
+
+/** The last export's result, as long as its project is still the one open. */
+export const shownResult = () => (exporting.resultOf === app.opened?.path ? exporting.result : null)
 
 /** Follows the progress the backend tells. Returns how to stop. */
 export const followExport = () => onExportProgress(takeProgress)
@@ -34,7 +39,9 @@ export async function startExport(clipId: string | null) {
   try {
     // An edit just made is in the file before the export reads it.
     await settled()
-    exporting.result = await exportClips(app.opened.path, clipId)
+    const path = app.opened.path
+    exporting.result = await exportClips(path, clipId)
+    exporting.resultOf = path
   } catch (why) {
     app.problem = String(why)
   } finally {
@@ -50,7 +57,7 @@ export const cancel = () => cancelExport()
 
 /** Shows the first file of the last export in its folder, which holds the rest. */
 export async function openFolder() {
-  const file = exporting.result?.exported[0]?.file
+  const file = shownResult()?.exported[0]?.file
   if (!file) return
   try {
     await revealFile(file)
