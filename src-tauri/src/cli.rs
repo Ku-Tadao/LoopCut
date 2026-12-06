@@ -1,0 +1,465 @@
+//! The command line: parses arguments, calls the core, prints the result. It holds no edit or
+//! validation logic. Later tickets add `export`, `recents` and `mcp` here.
+
+use clap::{Args, Parser, Subcommand};
+use loopcut_core::project::{self, ClipChange, Crop, Field, Format, Loaded, SettingsChange};
+use loopcut_core::{Error, Result, media};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+/// Cut sections out of a video and export them as GIF, WebP, WebM or MP4.
+///
+/// Every command takes the path of the source video or of its project file.
+#[derive(Parser)]
+#[command(bin_name = "loopcut", version, about)]
+pub struct Cli {
+    /// A video or project to open in the window (not yet implemented: opens an empty window).
+    pub path: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
+    /// Print machine-readable JSON instead of text.
+    #[arg(long, global = true)]
+    pub json: bool,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Create the project for a source video, beside it.
+    Init { source: PathBuf },
+    /// Print a project and the facts of its source.
+    Show { path: PathBuf },
+    /// Print the facts of a source: length, upright picture size, frame rate, sound.
+    Info { path: PathBuf },
+    /// Add, change or remove clips.
+    #[command(subcommand)]
+    Clip(ClipCommand),
+    /// Add, change or remove bookmarks.
+    #[command(subcommand)]
+    Bookmark(BookmarkCommand),
+    /// Change export settings, of the project or of one clip.
+    #[command(subcommand)]
+    Settings(SettingsCommand),
+}
+
+#[derive(Subcommand)]
+pub enum ClipCommand {
+    /// Add a clip.
+    Add {
+        path: PathBuf,
+        /// In point, in seconds.
+        #[arg(long = "in", allow_negative_numbers = true)]
+        in_point: f64,
+        /// Out point, in seconds.
+        #[arg(long = "out", allow_negative_numbers = true)]
+        out_point: f64,
+        /// Defaults to "clip N".
+        #[arg(long)]
+        name: Option<String>,
+        /// Keep the clip out of exports.
+        #[arg(long)]
+        no_export: bool,
+    },
+    /// Change a clip's in point, out point, name or export switch.
+    Set {
+        path: PathBuf,
+        id: String,
+        #[arg(long = "in", allow_negative_numbers = true)]
+        in_point: Option<f64>,
+        #[arg(long = "out", allow_negative_numbers = true)]
+        out_point: Option<f64>,
+        #[arg(long)]
+        name: Option<String>,
+        /// Include the clip in exports.
+        #[arg(long, conflicts_with = "no_export")]
+        export: bool,
+        /// Keep the clip out of exports.
+        #[arg(long)]
+        no_export: bool,
+    },
+    /// Remove a clip.
+    Rm { path: PathBuf, id: String },
+}
+
+#[derive(Subcommand)]
+pub enum BookmarkCommand {
+    /// Add a bookmark.
+    Add {
+        path: PathBuf,
+        /// Where, in seconds.
+        #[arg(long, allow_negative_numbers = true)]
+        at: f64,
+        /// Defaults to "bookmark N".
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Move or rename a bookmark.
+    Set {
+        path: PathBuf,
+        id: String,
+        #[arg(long, allow_negative_numbers = true)]
+        at: Option<f64>,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Remove a bookmark.
+    Rm { path: PathBuf, id: String },
+}
+
+#[derive(Subcommand)]
+pub enum SettingsCommand {
+    /// Set export settings. With --clip they apply to that clip alone and replace the project's.
+    Set(SetSettings),
+}
+
+#[derive(Args)]
+pub struct SetSettings {
+    path: PathBuf,
+    /// Change this clip's own settings instead of the project's.
+    #[arg(long, value_name = "ID")]
+    clip: Option<String>,
+    /// gif, webp, webm or mp4.
+    #[arg(long)]
+    format: Option<Format>,
+    /// Width in pixels.
+    #[arg(long)]
+    width: Option<u32>,
+    /// Frames per second.
+    #[arg(long)]
+    fps: Option<u32>,
+    /// Size target in MB (1 MB = 1,000,000 bytes).
+    #[arg(long, value_name = "MB", allow_negative_numbers = true)]
+    size_target: Option<f64>,
+    /// Keep sound (WebM and MP4 only).
+    #[arg(long, conflicts_with = "no_audio")]
+    audio: bool,
+    /// Drop sound.
+    #[arg(long)]
+    no_audio: bool,
+    /// Keep this part of the upright picture, as fractions of it from 0 to 1.
+    #[arg(long, value_name = "X,Y,W,H", value_parser = parse_crop, allow_hyphen_values = true, conflicts_with = "no_crop")]
+    crop: Option<Crop>,
+    /// Keep the whole picture.
+    #[arg(long)]
+    no_crop: bool,
+    /// Take a setting back: off the clip so the project's applies again, or on the project back
+    /// to its default. One of format, width, fps, size-target, audio, crop. Repeatable.
+    #[arg(long, value_name = "SETTING")]
+    reset: Vec<Field>,
+}
+
+fn parse_crop(text: &str) -> std::result::Result<Crop, String> {
+    let parts: Vec<f64> = text
+        .split(',')
+        .map(|p| p.trim().parse())
+        .collect::<std::result::Result<_, _>>()
+        .map_err(|_| "crop is four numbers: x,y,w,h".to_string())?;
+    match parts[..] {
+        [x, y, w, h] => Ok(Crop { x, y, w, h }),
+        _ => Err("crop is four numbers: x,y,w,h".into()),
+    }
+}
+
+/// `--flag` / `--no-flag` as `Some(true)`, `Some(false)` or `None`.
+fn switch(on: bool, off: bool) -> Option<bool> {
+    if on {
+        Some(true)
+    } else if off {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Parses the process arguments. A usage mistake is reported as one line on stderr, exit code 2,
+/// like every other failure; `--help` and `--version` print as clap does and exit 0.
+pub fn parse() -> Cli {
+    let cli = Cli::try_parse().unwrap_or_else(|e| {
+        if !e.use_stderr() {
+            e.exit();
+        }
+        // "error: <reason>", or "error: <what is missing>:" followed by the names on the next line.
+        let text = e.to_string();
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let mut reason = lines
+            .next()
+            .unwrap_or("bad arguments")
+            .trim_start_matches("error: ")
+            .to_string();
+        if reason.ends_with(':') {
+            reason += &format!(" {}", lines.next().unwrap_or_default());
+        }
+        eprintln!("loopcut: {reason}");
+        std::process::exit(2)
+    });
+    // A mistyped subcommand looks like a path; say so instead of opening an empty window.
+    if let Some(path) = cli.path.as_ref().filter(|p| !p.exists()) {
+        eprintln!("loopcut: no such file or command: {}", path.display());
+        std::process::exit(2);
+    }
+    cli
+}
+
+/// Runs a command and returns the process exit code: 0, or 1 with a one-line reason on stderr.
+pub fn run(command: Command, json: bool) -> i32 {
+    match execute(command, json) {
+        Ok(()) => 0,
+        Err(Error(why)) => {
+            eprintln!("loopcut: {}", why.lines().next().unwrap_or("failed"));
+            1
+        }
+    }
+}
+
+fn execute(command: Command, json: bool) -> Result<()> {
+    match command {
+        Command::Init { source } => {
+            let loaded = project::create(&source)?;
+            print(
+                json,
+                &loaded,
+                None,
+                format!("created {}", loaded.path.display()),
+            );
+        }
+        Command::Show { path } => {
+            let loaded = project::open(&path)?;
+            print(json, &loaded, None, describe(&loaded));
+        }
+        Command::Info { path } => {
+            let source = if path.to_string_lossy().ends_with(project::FILE_SUFFIX) {
+                let loaded = project::open(&path)?;
+                loaded.project.source_path(&loaded.path)
+            } else {
+                path
+            };
+            let facts = media::probe(&source)?;
+            if json {
+                println!("{}", json!({ "source": source, "facts": facts }));
+            } else {
+                println!("{}: {}", source.display(), facts_line(&facts));
+            }
+        }
+        Command::Clip(ClipCommand::Add {
+            path,
+            in_point,
+            out_point,
+            name,
+            no_export,
+        }) => {
+            let (loaded, id) = project::update(&path, |p| {
+                Ok(p.add_clip(name, in_point, out_point, !no_export))
+            })?;
+            let clip = loaded.project.clips.iter().find(|c| c.id == id).unwrap();
+            print(
+                json,
+                &loaded,
+                Some(&id),
+                format!(
+                    "added clip {id} {:?}, {} - {} s",
+                    clip.name, clip.in_point, clip.out_point
+                ),
+            );
+        }
+        Command::Clip(ClipCommand::Set {
+            path,
+            id,
+            in_point,
+            out_point,
+            name,
+            export,
+            no_export,
+        }) => {
+            let change = ClipChange {
+                name,
+                in_point,
+                out_point,
+                export: switch(export, no_export),
+            };
+            if change.name.is_none()
+                && in_point.is_none()
+                && out_point.is_none()
+                && change.export.is_none()
+            {
+                return Err(nothing_to_change(
+                    "--in, --out, --name, --export or --no-export",
+                ));
+            }
+            let (loaded, ()) = project::update(&path, |p| p.set_clip(&id, change))?;
+            print(json, &loaded, Some(&id), format!("changed clip {id}"));
+        }
+        Command::Clip(ClipCommand::Rm { path, id }) => {
+            let (loaded, ()) = project::update(&path, |p| p.remove_clip(&id))?;
+            print(json, &loaded, None, format!("removed clip {id}"));
+        }
+        Command::Bookmark(BookmarkCommand::Add { path, at, name }) => {
+            let (loaded, id) = project::update(&path, |p| Ok(p.add_bookmark(name, at)))?;
+            let bookmark = loaded
+                .project
+                .bookmarks
+                .iter()
+                .find(|b| b.id == id)
+                .unwrap();
+            print(
+                json,
+                &loaded,
+                Some(&id),
+                format!(
+                    "added bookmark {id} {:?} at {} s",
+                    bookmark.name, bookmark.at
+                ),
+            );
+        }
+        Command::Bookmark(BookmarkCommand::Set { path, id, at, name }) => {
+            if at.is_none() && name.is_none() {
+                return Err(nothing_to_change("--at or --name"));
+            }
+            let (loaded, ()) = project::update(&path, |p| p.set_bookmark(&id, name, at))?;
+            print(json, &loaded, Some(&id), format!("changed bookmark {id}"));
+        }
+        Command::Bookmark(BookmarkCommand::Rm { path, id }) => {
+            let (loaded, ()) = project::update(&path, |p| p.remove_bookmark(&id))?;
+            print(json, &loaded, None, format!("removed bookmark {id}"));
+        }
+        Command::Settings(SettingsCommand::Set(s)) => {
+            let change = SettingsChange {
+                format: s.format,
+                width: s.width,
+                fps: s.fps,
+                size_target_mb: s.size_target,
+                audio: switch(s.audio, s.no_audio),
+                crop: s.crop.map(Some).or(s.no_crop.then_some(None)),
+                reset: s.reset,
+            };
+            if change.format.is_none()
+                && change.width.is_none()
+                && change.fps.is_none()
+                && change.size_target_mb.is_none()
+                && change.audio.is_none()
+                && change.crop.is_none()
+                && change.reset.is_empty()
+            {
+                return Err(nothing_to_change(
+                    "--format, --width, --fps, --size-target, --audio, --no-audio, --crop, --no-crop or --reset",
+                ));
+            }
+            let (loaded, ()) =
+                project::update(&s.path, |p| p.set_settings(s.clip.as_deref(), change))?;
+            let whose = s
+                .clip
+                .map_or("project".to_string(), |id| format!("clip {id}"));
+            print(json, &loaded, None, format!("changed settings of {whose}"));
+        }
+    }
+    Ok(())
+}
+
+fn nothing_to_change(options: &str) -> Error {
+    Error(format!("nothing to change: give at least one of {options}"))
+}
+
+/// One line for a success without `--json`, or the project and its source facts with it.
+fn print(json: bool, loaded: &Loaded, id: Option<&str>, line: String) {
+    if json {
+        let mut report: Value =
+            json!({ "path": loaded.path, "project": loaded.project, "facts": loaded.facts });
+        if let Some(id) = id {
+            report["id"] = id.into();
+        }
+        println!("{report}");
+    } else {
+        println!("{line}");
+    }
+}
+
+fn facts_line(f: &media::SourceFacts) -> String {
+    format!(
+        "{:.3} s, {}x{}, {} fps, {}",
+        f.length,
+        f.width,
+        f.height,
+        f.fps,
+        if f.has_audio { "sound" } else { "no sound" }
+    )
+}
+
+fn describe(loaded: &Loaded) -> String {
+    let p = &loaded.project;
+    let mut out = format!(
+        "{} (version {})\nsource: {}: {}\n",
+        loaded.path.display(),
+        p.version,
+        p.source,
+        facts_line(&loaded.facts)
+    );
+    out += &format!("settings: {}\n", settings_line(&p.settings));
+    out += "clips:\n";
+    for c in &p.clips {
+        let overrides = serde_json::to_string(&c.settings).unwrap();
+        out += &format!(
+            "  {}  {:?}  {:.3} - {:.3} s ({:.3} s)  {}{}\n",
+            c.id,
+            c.name,
+            c.in_point,
+            c.out_point,
+            c.out_point - c.in_point,
+            if c.export { "export" } else { "not exported" },
+            if overrides == "{}" {
+                String::new()
+            } else {
+                format!("  settings {overrides}")
+            },
+        );
+    }
+    out += "bookmarks:\n";
+    for b in &p.bookmarks {
+        out += &format!("  {}  {:?}  {:.3} s\n", b.id, b.name, b.at);
+    }
+    out.trim_end().to_string()
+}
+
+fn settings_line(s: &project::Settings) -> String {
+    let crop = s.crop.map_or("no crop".to_string(), |c| {
+        format!("crop {},{},{},{}", c.x, c.y, c.w, c.h)
+    });
+    format!(
+        "{}, width {}, {} fps, size target {} MB, {}, {crop}",
+        s.format,
+        s.width,
+        s.fps,
+        s.size_target_mb,
+        if s.audio { "sound on" } else { "sound off" }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Cli {
+        Cli::try_parse_from(std::iter::once("loopcut").chain(args.iter().copied()))
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    #[test]
+    fn a_bare_path_is_left_for_the_window_and_is_not_a_command() {
+        for path in ["some.mp4", "C:\\clips\\some.mp4.loopcut.json"] {
+            let cli = parse(&[path]);
+            assert_eq!(cli.path, Some(PathBuf::from(path)));
+            assert!(cli.command.is_none());
+        }
+        assert!(parse(&[]).path.is_none());
+    }
+
+    #[test]
+    fn a_subcommand_is_a_command_even_with_a_path_after_it() {
+        let cli = parse(&["show", "some.mp4"]);
+        assert!(cli.path.is_none() && matches!(cli.command, Some(Command::Show { .. })));
+    }
+
+    #[test]
+    fn json_is_accepted_after_any_subcommand() {
+        assert!(parse(&["clip", "rm", "x.mp4", "c1", "--json"]).json);
+    }
+}
