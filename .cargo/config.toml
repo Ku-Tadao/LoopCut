@@ -1,0 +1,4 @@
+# Tauri copies the bundled FFmpeg next to the binaries in target/debug. Cargo's test binaries
+# live elsewhere, so point them at it; an LOOPCUT_FFMPEG_DIR set in the shell still wins.
+[env]
+LOOPCUT_FFMPEG_DIR = { value = "target/debug", relative = true }

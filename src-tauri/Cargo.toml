@@ -1,0 +1,17 @@
+[package]
+name = "loopcut"
+version = "0.1.0"
+description = "Local-first video trimmer: cut sections out of a video and export them as GIF, WebP, WebM or MP4"
+license = "MIT"
+edition = "2024"
+rust-version = "1.92"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+tauri = { version = "2", features = [] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console"] }
