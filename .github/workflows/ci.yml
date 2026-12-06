@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15] # macos-15 is arm64; macos-14 was retired by GitHub
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The download cache of scripts/fetch-ffmpeg.mjs (per-user folder, outside the checkout).
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/AppData/Local/LoopCut
+            ~/Library/Caches/LoopCut
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/ffmpeg-pins.json') }}
+
+      # Must run before any cargo command: the Tauri build fails without these files.
+      - name: Fetch FFmpeg
+        run: node scripts/fetch-ffmpeg.mjs
+
+      - run: npm ci
+      - run: npm run check -w ui
+      - run: npm run build -w ui
+      - run: cargo build --workspace
+      - run: cargo test --workspace
