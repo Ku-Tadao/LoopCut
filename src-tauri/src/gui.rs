@@ -1,6 +1,7 @@
 //! The window's backend: commands that wrap the core, and the watcher that tells the window when
 //! the project file changes. It holds no project state and no edit logic.
 
+use crate::edit;
 use crate::watch::{self, Watching};
 use loopcut_core::media::SourceFacts;
 use loopcut_core::project::{self, Loaded, Project};
@@ -13,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// A project as the window sees it.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Opened {
+pub(crate) struct Opened {
     /// The project file.
     path: PathBuf,
     source_path: PathBuf,
@@ -95,7 +96,17 @@ pub fn run(start: Option<PathBuf>) {
         .plugin(tauri_plugin_dialog::init())
         .manage(StartPath(start))
         .manage(Watcher(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![start_path, open_source])
+        .invoke_handler(tauri::generate_handler![
+            start_path,
+            open_source,
+            edit::add_clip,
+            edit::set_clip,
+            edit::remove_clip,
+            edit::add_bookmark,
+            edit::set_bookmark,
+            edit::remove_bookmark,
+            edit::restore,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running LoopCut");
 }
