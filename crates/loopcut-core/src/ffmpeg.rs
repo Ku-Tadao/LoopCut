@@ -9,13 +9,18 @@ pub const FFMPEG_DIR_ENV: &str = "LOOPCUT_FFMPEG_DIR";
 
 /// Full path of `name` (`"ffmpeg"` or `"ffprobe"`), or `None` if it is nowhere.
 pub fn find_tool(name: &str) -> Option<PathBuf> {
-    let env_dir = std::env::var_os(FFMPEG_DIR_ENV).map(PathBuf::from);
+    let env_dir = dir_from_env(std::env::var_os(FFMPEG_DIR_ENV));
     find_in(
         name,
         env_dir.as_deref(),
         exe_dir().as_deref(),
         std::env::var_os("PATH"),
     )
+}
+
+/// An empty value counts as not set: joined onto a file name it would mean the current folder.
+fn dir_from_env(value: Option<OsString>) -> Option<PathBuf> {
+    value.filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 fn find_in(
@@ -121,6 +126,16 @@ mod tests {
         let (beside, sys) = (Dir::new("beside4", false), Dir::new("sys4", true));
         let found = find_in("ffmpeg", None, Some(beside.path()), path_var(&sys));
         assert_eq!(found, expect(&sys));
+    }
+
+    #[test]
+    fn an_empty_environment_value_is_the_same_as_unset() {
+        assert_eq!(dir_from_env(Some(OsString::new())), None);
+        assert_eq!(dir_from_env(None), None);
+        assert_eq!(
+            dir_from_env(Some("tools".into())),
+            Some(PathBuf::from("tools"))
+        );
     }
 
     #[test]

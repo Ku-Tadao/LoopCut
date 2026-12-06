@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -51,4 +52,4 @@ jobs:
       # program whose output reaches a terminal or pipe via console::attach.
       - name: CLI tests on the release exe
         if: runner.os == 'Windows'
-        run: cargo test --release -p loopcut --test cli
+        run: cargo test --release -p loopcut --test cli --test project_cli
