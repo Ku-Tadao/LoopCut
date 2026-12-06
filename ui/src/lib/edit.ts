@@ -16,6 +16,8 @@ export const MIN_CLIP = 0.1
 export const DRAG_THRESHOLD = 4
 /** How wide (px) the in and out handles at a clip's ends are, at most. */
 export const HANDLE_WIDTH = 7
+/** The nudge buttons, in seconds, in the order they are shown. */
+export const NUDGES = [-0.5, -0.1, 0.1, 0.5]
 /** How long (s) a clip made with a key is. */
 export const NEW_CLIP_LENGTH = 1
 

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app, player, seek, select } from './state.svelte'
+  import { clipPart, drawn, movedClip, pastThreshold, setIn, setOut, type Range } from './edit'
+  import { addClip, app, changeBookmark, changeClip, player, seek, select } from './state.svelte'
   import {
     centerOn,
     CLIP_MARGIN,
@@ -45,9 +46,32 @@
   const pointerX = (event: PointerEvent, element: HTMLElement) =>
     event.clientX - element.getBoundingClientRect().left
 
-  function pressTrack(event: PointerEvent) {
-    if (event.button !== 0) return
-    const hit = hitTest(
+  /**
+   * A press on the track that may become a drag: of an in or out handle, of a clip's body, of a
+   * bookmark, or of empty space (which draws a clip). Until the pointer has moved past the
+   * threshold it is only a click; the drag shows where things are going, and the project is
+   * changed once, when the pointer is let go.
+   */
+  interface Drag {
+    pointer: number
+    kind: 'in' | 'out' | 'body' | 'bookmark' | 'draw'
+    id: string
+    startX: number
+    /** The time under the pointer when it was pressed. */
+    grab: number
+    /** The clip as it was (a bookmark is a range of no length). */
+    from: Range
+    /** Where the dragged thing is now; null while this is still a click. */
+    now: Range | null
+  }
+  let drag = $state<Drag | null>(null)
+  let cursor = $state('crosshair')
+
+  const shown = (clip: Range & { id: string }): Range =>
+    drag?.now && drag.id === clip.id && drag.kind !== 'bookmark' && drag.kind !== 'draw' ? drag.now : clip
+
+  function hitAt(event: PointerEvent) {
+    return hitTest(
       pointerX(event, track),
       event.clientY - track.getBoundingClientRect().top,
       view,
@@ -56,25 +80,75 @@
       opened.project.bookmarks,
       app.selection?.kind === 'clip' ? app.selection.id : null,
     )
-    if (hit.kind === 'clip') {
-      select({ kind: 'clip', id: hit.id })
-    } else if (hit.kind === 'bookmark') {
-      select({ kind: 'bookmark', id: hit.id })
-      seek(opened.project.bookmarks.find((b) => b.id === hit.id)!.at)
-    } else {
-      // Empty space: seek here, and keep seeking while the pointer is dragged.
-      select(null)
-      scrub(event)
+  }
+
+  function pressTrack(event: PointerEvent) {
+    if (event.button !== 0 || drag) return
+    const hit = hitAt(event)
+    const x = pointerX(event, track)
+    const grab = xToTime(x, view, width, duration)
+    const begin = (kind: Drag['kind'], id: string, from: Range) => {
+      drag = { pointer: event.pointerId, kind, id, startX: x, grab, from, now: null }
       track.setPointerCapture(event.pointerId)
+    }
+    if (hit.kind === 'clip') {
+      const clip = opened.project.clips.find((c) => c.id === hit.id)!
+      select({ kind: 'clip', id: clip.id })
+      begin(clipPart(x, clip, view, width), clip.id, clip)
+    } else if (hit.kind === 'bookmark') {
+      const at = opened.project.bookmarks.find((b) => b.id === hit.id)!.at
+      select({ kind: 'bookmark', id: hit.id })
+      seek(at)
+      begin('bookmark', hit.id, { in: at, out: at })
+    } else {
+      // Empty space: a click seeks here, a drag draws a clip.
+      select(null)
+      seek(grab)
+      begin('draw', '', { in: grab, out: grab })
     }
   }
 
-  function scrub(event: PointerEvent) {
-    seek(xToTime(pointerX(event, track), view, width, duration))
+  function moveTrack(event: PointerEvent) {
+    if (!drag) {
+      const hit = hitAt(event)
+      cursor =
+        hit.kind === 'clip'
+          ? clipPart(pointerX(event, track), opened.project.clips.find((c) => c.id === hit.id)!, view, width) === 'body'
+            ? 'grab'
+            : 'ew-resize'
+          : hit.kind === 'bookmark'
+            ? 'ew-resize'
+            : 'crosshair'
+      return
+    }
+    const x = pointerX(event, track)
+    if (drag.pointer !== event.pointerId || (!drag.now && !pastThreshold(drag.startX, x))) return
+    const time = xToTime(x, view, width, duration)
+    const { kind, from, grab } = drag
+    if (kind === 'in') drag.now = { in: setIn(from, time, duration), out: from.out }
+    else if (kind === 'out') drag.now = { in: from.in, out: setOut(from, time, duration) }
+    else if (kind === 'body') drag.now = movedClip(from, time - grab, duration)
+    else if (kind === 'bookmark') drag.now = { in: time, out: time }
+    else drag.now = drawn(grab, time, duration)
+    // The picture follows what is being dragged, so the exact frame is on show.
+    if (kind === 'in') seek(drag.now.in)
+    else if (kind === 'out') seek(drag.now.out)
+    else if (kind === 'bookmark' || kind === 'draw') seek(time)
   }
 
-  function dragTrack(event: PointerEvent) {
-    if (track.hasPointerCapture(event.pointerId)) scrub(event)
+  async function releaseTrack(event: PointerEvent) {
+    const d = drag
+    if (!d || d.pointer !== event.pointerId) return
+    const { now } = d
+    if (now && (now.in !== d.from.in || now.out !== d.from.out)) {
+      // The drag stays on show until the core has answered. If it refuses, the timeline snaps back.
+      if (d.kind === 'draw') await addClip(now)
+      else if (d.kind === 'bookmark') await changeBookmark(d.id, { at: now.in })
+      else if (d.kind === 'in') await changeClip(d.id, { inPoint: now.in })
+      else if (d.kind === 'out') await changeClip(d.id, { outPoint: now.out })
+      else await changeClip(d.id, { inPoint: now.in, outPoint: now.out })
+    }
+    drag = null
   }
 
   function pressOverview(event: PointerEvent) {
@@ -114,36 +188,50 @@
     bind:this={track}
     bind:clientWidth={width}
     style:height="{TRACK_HEIGHT}px"
+    style:cursor
     onpointerdown={pressTrack}
-    onpointermove={dragTrack}
+    onpointermove={moveTrack}
+    onpointerup={releaseTrack}
+    onpointercancel={() => (drag = null)}
     role="application"
-    aria-label="Timeline. Click to seek, scroll to zoom, shift and scroll to pan."
+    aria-label="Timeline. Click to seek, drag to draw a clip, scroll to zoom, shift and scroll to pan."
   >
     {#each ticks as tick (tick.time)}
       <span class="tick" style:left="{x(tick.time)}px">{tick.label}</span>
     {/each}
     {#each opened.project.clips as clip (clip.id)}
       {@const selected = app.selection?.kind === 'clip' && app.selection.id === clip.id}
+      {@const now = shown(clip)}
       <div
         class="clip"
         class:selected
         class:off={!clip.export}
         style:top="{CLIP_TOP}px"
         style:bottom="{CLIP_MARGIN}px"
-        style:left="{x(clip.in)}px"
-        style:width="{Math.max(2, x(clip.out) - x(clip.in))}px"
-        title="{clip.name}: {formatTime(clip.in)} to {formatTime(clip.out)}"
+        style:left="{x(now.in)}px"
+        style:width="{Math.max(2, x(now.out) - x(now.in))}px"
+        title="{clip.name}: {formatTime(now.in)} to {formatTime(now.out)}"
       >
         <span>{clip.name}</span>
       </div>
     {/each}
+    {#if drag?.kind === 'draw' && drag.now}
+      <div
+        class="clip selected"
+        style:top="{CLIP_TOP}px"
+        style:bottom="{CLIP_MARGIN}px"
+        style:left="{x(drag.now.in)}px"
+        style:width="{Math.max(2, x(drag.now.out) - x(drag.now.in))}px"
+      ></div>
+    {/if}
     {#each opened.project.bookmarks as bookmark (bookmark.id)}
       {@const selected = app.selection?.kind === 'bookmark' && app.selection.id === bookmark.id}
+      {@const at = drag?.kind === 'bookmark' && drag.id === bookmark.id && drag.now ? drag.now.in : bookmark.at}
       <div
         class="bookmark"
         class:selected
-        style:left="{x(bookmark.at)}px"
-        title="{bookmark.name}: {formatTime(bookmark.at)}"
+        style:left="{x(at)}px"
+        title="{bookmark.name}: {formatTime(at)}"
       ></div>
     {/each}
     <div class="playhead" style:left="{x(player.time)}px"></div>
@@ -189,7 +277,6 @@
     border-radius: 6px;
     user-select: none;
     touch-action: none;
-    cursor: crosshair;
   }
   .tick {
     position: absolute;
@@ -209,7 +296,26 @@
     background: #3b82f655;
     border: 1px solid #60a5fa;
     border-radius: 3px;
-    cursor: pointer;
+  }
+  /* The in and out handles. */
+  .clip::before,
+  .clip::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: #60a5fa;
+  }
+  .clip::before {
+    left: 0;
+  }
+  .clip::after {
+    right: 0;
+  }
+  .clip.selected::before,
+  .clip.selected::after {
+    background: #fbbf24;
   }
   .clip.off {
     border-style: dashed;
@@ -236,7 +342,6 @@
     margin-left: -1px;
     background: #f43f5e;
     z-index: 3;
-    cursor: pointer;
   }
   .bookmark.selected {
     width: 5px;
