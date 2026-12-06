@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- LoopCut icon: a loop arrow around a cut mark, drawn for LoopCut. Regenerate the set with: npm run tauri icon src-tauri/icons/icon.svg (then delete the android and ios folders it adds). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b3a67"/>
+      <stop offset="1" stop-color="#141b34"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <!-- the loop: an almost full circle, open at the upper right, ending in an arrowhead -->
+  <path d="M 679 280 A 300 300 0 1 0 812 512" fill="none" stroke="#f4f6fb" stroke-width="64" stroke-linecap="round"/>
+  <path d="M 612 230 L 712 292 L 640 372 Z" fill="#f4f6fb" stroke="#f4f6fb" stroke-width="48" stroke-linejoin="round"/>
+  <!-- the cut mark: a vertical cut line with its two end ticks -->
+  <path d="M 512 340 V 684" stroke="#ff8a3d" stroke-width="64" stroke-linecap="round"/>
+  <path d="M 440 340 H 584 M 440 684 H 584" stroke="#ff8a3d" stroke-width="48" stroke-linecap="round"/>
+</svg>
