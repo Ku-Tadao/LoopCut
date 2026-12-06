@@ -4,7 +4,7 @@ LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Op
 
 The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
 
-**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it (through a small temporary preview copy, made with FFmpeg and deleted when you are done, if the window cannot decode the Source itself), and lets you draw, drag, nudge, rename and delete Clips and Bookmarks on a zoomable timeline, with undo (Ctrl/Cmd+Z); the command line edits the same Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
+**Status:** work in progress toward v0.1.0, with every feature in place. The `loopcut` window opens a Source, plays it (through a small temporary preview copy, made with FFmpeg and deleted when you are done, if the window cannot decode the Source itself), lets you draw, drag, nudge, rename and delete Clips and Bookmarks on a zoomable timeline, draw a Crop on the picture, set the Export settings of the Project or of one Clip, and Export one Clip or all of them with a progress bar and a cancel button, with undo (Ctrl/Cmd+Z) for every edit. The command line edits the same Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
 
 ## Install
 
@@ -68,6 +68,12 @@ loopcut --help
 ```
 
 In the window, open a video with the button, by dropping it on the window, or by naming it on the command line. Space plays and pauses, a click or drag on empty timeline space seeks, `,` and `.` step a frame, the wheel zooms at the cursor and shift+wheel pans. The window follows the Project file: an edit made by the command line or an Agent shows within a second. The Projects you opened lately are remembered (newest first, at most 20) in `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`), or in the folder named by `LOOPCUT_DATA_DIR`.
+
+**Crop.** Press `C`, then drag on the picture. With a Clip selected the Crop is that Clip's own; with nothing selected it is the Project's. The part that stays is drawn on the picture, with the rest dimmed, and the side panel can clear it (and, for a Clip, give back the Project's). Escape cancels a Crop you have not drawn yet.
+
+**Export settings.** The side panel edits the Project's format (GIF, WebP, WebM or MP4), width, frame rate, Size target (or none) and sound, or, with a Clip selected, that Clip's own: each setting shows the value the Clip inherits from the Project and can be changed for the Clip alone, then given back with its `reset` button.
+
+**Export.** `Export all` writes every Clip whose export is on, `Export selected clip` the selected one, and Ctrl/Cmd+E does whichever fits (the selected Clip, else all). A bar shows the Clip being encoded and how far it is, and says so when a Size target made it start again. Cancel stops FFmpeg and removes the unfinished file; closing the window does the same. Files go beside the Source, nothing is overwritten, and one Export runs at a time (Clips of an Export run one after another). When it ends the panel lists each file with its size, or the reason it stopped (a Clip that cannot meet the Size target says so), and keeps the files finished before that; `Open folder` shows the first of them in your file browser. Everything the window changes is written to the Project file at once, as with the command line.
 
 The command line edits the Project file (`demo.mp4.loopcut.json`, beside the Source). Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
 

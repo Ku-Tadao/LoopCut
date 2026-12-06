@@ -3,8 +3,8 @@
 //! the command line shows.
 
 use crate::gui::Opened;
-use loopcut_core::project::{self, ClipChange, Loaded, Project};
-use serde::Serialize;
+use loopcut_core::project::{self, ClipChange, Crop, Field, Format, Loaded, Project, SettingsChange};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -85,6 +85,44 @@ pub fn set_bookmark(
 #[tauri::command]
 pub fn remove_bookmark(path: &Path, id: &str) -> Result<Opened, String> {
     apply(path, |p| p.remove_bookmark(id)).map(|(opened, ())| opened)
+}
+
+/// A change to export settings as the window sends it. The core tells "clear" from "leave alone"
+/// by a nested option, which JSON cannot carry, so clearing has a switch of its own (like the
+/// command line's `--no-crop`); `reset` names settings a clip gives back to the project's.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Patch {
+    format: Option<Format>,
+    width: Option<i64>,
+    fps: Option<i64>,
+    size_target_mb: Option<f64>,
+    no_size_target: bool,
+    audio: Option<bool>,
+    crop: Option<Crop>,
+    no_crop: bool,
+    reset: Vec<String>,
+}
+
+/// Changes the export settings of the project, or of clip `clip`.
+#[tauri::command]
+pub fn set_settings(path: &Path, clip: Option<String>, change: Patch) -> Result<Opened, String> {
+    let reset = change
+        .reset
+        .iter()
+        .map(|name| name.parse::<Field>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let change = SettingsChange {
+        format: change.format,
+        width: change.width,
+        fps: change.fps,
+        size_target_mb: change.size_target_mb.map(Some).or(change.no_size_target.then_some(None)),
+        audio: change.audio,
+        crop: change.crop.map(Some).or(change.no_crop.then_some(None)),
+        reset,
+    };
+    apply(path, |p| p.set_settings(clip.as_deref(), change)).map(|(opened, ())| opened)
 }
 
 /// Writes an earlier (or later) state of the project back: what undo and redo do. It goes through
@@ -203,5 +241,45 @@ mod tests {
         broken.clips[0].out_point = 99.0;
         assert!(restore(&f.file(), broken).err().unwrap().contains("source is"));
         assert_eq!(f.on_disk().clips[0].out_point, 1.5);
+    }
+
+    #[test]
+    fn settings_are_saved_for_the_project_and_for_a_clip_and_a_clip_can_give_them_back() {
+        let f = Folder::new("settings");
+        add_clip(&f.file(), 0.5, 1.5).unwrap();
+        let crop = Crop { x: 0.1, y: 0.2, w: 0.5, h: 0.4 };
+
+        let patch = Patch { format: Some(Format::Webp), width: Some(320), crop: Some(crop), ..Patch::default() };
+        set_settings(&f.file(), None, patch).unwrap();
+        let saved = f.on_disk();
+        assert_eq!((saved.settings.format, saved.settings.width, saved.settings.crop), (Format::Webp, 320, Some(crop)));
+
+        // A clip's own values replace the project's: no size target and no crop are choices too.
+        let own = Patch { fps: Some(8), no_size_target: true, no_crop: true, ..Patch::default() };
+        set_settings(&f.file(), Some("c1".into()), own).unwrap();
+        let own = f.on_disk().clips[0].settings.clone();
+        assert_eq!((own.fps, own.size_target_mb, own.crop), (Some(8), Some(None), Some(None)));
+        assert_eq!(f.on_disk().settings.fps, 15, "the project's own fps is untouched");
+
+        let back = Patch { reset: vec!["crop".into(), "size-target".into()], ..Patch::default() };
+        set_settings(&f.file(), Some("c1".into()), back).unwrap();
+        let own = f.on_disk().clips[0].settings.clone();
+        assert_eq!((own.fps, own.size_target_mb, own.crop), (Some(8), None, None));
+    }
+
+    #[test]
+    fn a_refused_settings_change_says_the_rule_and_leaves_the_file_alone() {
+        let f = Folder::new("settings-refused");
+        let before = std::fs::read_to_string(f.file()).unwrap();
+        let zero = set_settings(&f.file(), None, Patch { width: Some(0), ..Patch::default() }).err().unwrap();
+        assert!(zero.contains("width"), "{zero}");
+        let outside = Crop { x: 0.6, y: 0.0, w: 0.6, h: 0.5 };
+        let outside = set_settings(&f.file(), None, Patch { crop: Some(outside), ..Patch::default() }).err().unwrap();
+        assert!(outside.contains("crop"), "{outside}");
+        let unknown = set_settings(&f.file(), None, Patch { reset: vec!["colour".into()], ..Patch::default() }).err().unwrap();
+        assert!(unknown.contains("setting must be"), "{unknown}");
+        let nobody = set_settings(&f.file(), Some("c9".into()), Patch { fps: Some(5), ..Patch::default() }).err().unwrap();
+        assert_eq!(nobody, "no clip with id c9");
+        assert_eq!(std::fs::read_to_string(f.file()).unwrap(), before);
     }
 }

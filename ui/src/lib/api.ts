@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open as pickFile } from '@tauri-apps/plugin-dialog'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 
 export interface Crop {
   x: number
@@ -16,7 +17,8 @@ export interface ExportSettings {
   format: 'gif' | 'webp' | 'webm' | 'mp4'
   width: number
   fps: number
-  sizeTargetMb: number
+  /** In MB; null: no size target. */
+  sizeTargetMb: number | null
   audio: boolean
   crop: Crop | null
 }
@@ -96,6 +98,24 @@ export const setBookmark = (path: string, id: string, change: { name?: string; a
 export const removeBookmark = (path: string, id: string) =>
   invoke<Opened>('remove_bookmark', { path, id })
 
+/** A change to export settings; what is not named stays as it is. */
+export interface SettingsPatch {
+  format?: ExportSettings['format']
+  width?: number
+  fps?: number
+  sizeTargetMb?: number
+  noSizeTarget?: boolean
+  audio?: boolean
+  crop?: Crop
+  noCrop?: boolean
+  /** Settings of a clip to give back to the project's: format, width, fps, size-target, audio, crop. */
+  reset?: string[]
+}
+
+/** Changes the export settings of the project (`clip` null) or of one clip. */
+export const setSettings = (path: string, clip: string | null, change: SettingsPatch) =>
+  invoke<Opened>('set_settings', { path, clip, change })
+
 /** Writes a state of the project back to its file: undo and redo. */
 export const restoreProject = (path: string, project: Project) =>
   invoke<Opened>('restore', { path, project })
@@ -133,3 +153,40 @@ export const makePreview = (path: string) => invoke<string>('make_preview', { pa
 
 /** Deletes the preview copy, if there is one. */
 export const discardPreview = () => invoke<void>('discard_preview')
+
+/** How far the clip being exported has got. `attempt` is 1 unless the size target made it start again. */
+export interface ExportProgress {
+  clipId: string
+  name: string
+  index: number
+  total: number
+  percent: number
+  attempt: number
+}
+
+export interface ExportedFile {
+  clip: string
+  file: string
+  bytes: number
+  attempts: number
+}
+
+/** How an export ended: the files finished (kept even if a later clip failed), and why it stopped early, if it did. */
+export interface ExportResult {
+  exported: ExportedFile[]
+  error: string | null
+  cancelled: boolean
+}
+
+/** Exports one clip, or every clip whose export is on (`clip` null), beside the source. Rejects only if it could not start. */
+export const exportClips = (path: string, clip: string | null) => invoke<ExportResult>('export_clips', { path, clip })
+
+/** Stops the export that is running: FFmpeg is killed and the unfinished file removed. */
+export const cancelExport = () => invoke<void>('cancel_export')
+
+/** Calls `handler` as the export that is running goes on. Returns how to stop. */
+export const onExportProgress = (handler: (progress: ExportProgress) => void) =>
+  listen<ExportProgress>('export-progress', (event) => handler(event.payload))
+
+/** Shows `file` in its folder in the system's file browser. */
+export const revealFile = (file: string) => revealItemInDir(file)

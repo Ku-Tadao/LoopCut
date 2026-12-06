@@ -2,6 +2,7 @@
 //! the project file changes. It holds no project state and no edit logic.
 
 use crate::edit;
+use crate::export;
 use crate::preview;
 use crate::watch::{self, Watching};
 use loopcut_core::media::SourceFacts;
@@ -97,9 +98,11 @@ pub fn run(start: Option<PathBuf>) {
     preview::clean_stale();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(StartPath(start))
         .manage(Watcher(Mutex::new(None)))
         .manage(preview::Current::default())
+        .manage(export::Running::default())
         .invoke_handler(tauri::generate_handler![
             start_path,
             open_source,
@@ -111,12 +114,16 @@ pub fn run(start: Option<PathBuf>) {
             edit::add_bookmark,
             edit::set_bookmark,
             edit::remove_bookmark,
+            edit::set_settings,
             edit::restore,
+            export::export_clips,
+            export::cancel_export,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LoopCut")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                app.state::<export::Running>().cancel_and_wait();
                 app.state::<preview::Current>().discard_and_wait();
             }
         });
