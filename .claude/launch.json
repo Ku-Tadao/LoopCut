@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "design-mockups",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["-y", "http-server", "prototype/design", "-p", "4174", "-c-1"],
+      "port": 4174
+    }
+  ]
+}

@@ -1,0 +1,395 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Three looks for the LoopCut window. Switch with the bar at the bottom or ?v=a|b|c. Nothing here is wired to the app. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LoopCut design mockups (prototype)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+.v{display:none;height:100%}
+body[data-v=a] .v.a,body[data-v=b] .v.b,body[data-v=c] .v.c{display:grid}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* the pretend phone recording, shared */
+.phone{height:100%;aspect-ratio:9/16;border-radius:10px;overflow:hidden;position:relative;background:#f4f1ea;color:#222;font:500 11px system-ui;display:grid;grid-template-rows:auto auto 1fr auto;box-shadow:0 20px 60px #0009}
+.phone .st{display:flex;justify-content:space-between;padding:8px 14px 4px;font-size:10px;font-weight:700}
+.phone .hd{padding:8px 14px 12px;font:700 19px system-ui;letter-spacing:-.02em}
+.phone .bd{padding:0 12px;display:grid;gap:8px;align-content:start}
+.phone .card{background:#fff;border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 1px 2px #0001}
+.phone .dot{width:26px;height:26px;border-radius:8px;background:#ff7a59;flex:none}
+.phone .card:nth-child(2) .dot{background:#3d7bff}.phone .card:nth-child(3) .dot{background:#18b87a}.phone .card:nth-child(4) .dot{background:#b06cf0}
+.phone .l{height:7px;border-radius:4px;background:#2223;width:70%}.phone .l.s{width:42%;background:#2221;margin-top:5px}
+.phone .sw{margin-left:auto;width:30px;height:18px;border-radius:9px;background:#18b87a;position:relative}.phone .sw:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.phone .cta{margin:12px;padding:11px;border-radius:12px;background:#1d1d1f;color:#fff;text-align:center;font-weight:700}
+.crop{position:absolute;left:7%;top:24%;width:86%;height:36%;border-radius:4px;box-shadow:0 0 0 999px #0008}
+.crop i{position:absolute;width:9px;height:9px;background:#fff;border-radius:2px}
+.crop i:nth-child(1){left:-5px;top:-5px}.crop i:nth-child(2){right:-5px;top:-5px}.crop i:nth-child(3){left:-5px;bottom:-5px}.crop i:nth-child(4){right:-5px;bottom:-5px}
+
+/* switcher */
+.pick{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:99;display:flex;gap:4px;padding:5px;border-radius:999px;background:#000d;border:1px solid #fff3;backdrop-filter:blur(12px);font:600 12px system-ui;color:#fff}
+.pick button{border:0;background:none;padding:7px 14px;border-radius:999px;cursor:pointer;opacity:.6}
+.pick button.on{background:#fff;color:#000;opacity:1}
+.pick span{align-self:center;padding:0 8px 0 10px;opacity:.5;font-weight:500}
+
+/* ============ A: STUDIO ============ pro editor: graphite, amber accent, filmstrip timeline, icon tools */
+.a{--bg:#0e0f11;--p:#16181b;--p2:#1d2024;--ln:#2a2e33;--tx:#e8eaed;--mu:#8b929b;--ac:#ffb224;
+  grid-template:44px 1fr 232px/1fr 304px;background:var(--bg);color:var(--tx);font:13px/1.35 "Segoe UI Variable Text","Segoe UI",system-ui}
+.a .top{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--ln);background:var(--p)}
+.a .logo{font:700 13px system-ui;letter-spacing:.02em;display:flex;gap:7px;align-items:center}
+.a .logo b{width:18px;height:18px;border-radius:5px;background:var(--ac);display:grid;place-items:center;color:#000;font-size:11px}
+.a .file{color:var(--mu);padding-left:10px;border-left:1px solid var(--ln)}
+.a .sp{flex:1}
+.a .ib{width:30px;height:30px;display:grid;place-items:center;border-radius:7px;border:0;background:none;color:var(--mu);cursor:pointer}
+.a .ib:hover{background:var(--p2);color:var(--tx)}
+.a .go{display:flex;gap:7px;align-items:center;height:30px;padding:0 14px;border-radius:7px;border:0;background:var(--ac);color:#1a1200;font-weight:700;cursor:pointer}
+.a .stage{position:relative;display:grid;place-items:center;padding:22px;min-height:0;background:radial-gradient(#17191c,#0b0c0d)}
+.a .stage .phone{max-height:100%}
+.a .crop{outline:1.5px solid var(--ac)}
+.a .tools{position:absolute;left:12px;top:50%;transform:translateY(-50%);display:grid;gap:2px;padding:4px;border-radius:10px;background:var(--p);border:1px solid var(--ln)}
+.a .tools .ib.on{background:var(--ac);color:#000}
+.a .insp{border-left:1px solid var(--ln);background:var(--p);overflow:auto;padding:14px;display:grid;gap:16px;align-content:start}
+.a h3{margin:0 0 8px;font:600 10.5px system-ui;letter-spacing:.09em;text-transform:uppercase;color:var(--mu)}
+.a .seg{display:grid;grid-auto-flow:column;gap:2px;padding:2px;border-radius:8px;background:var(--bg)}
+.a .seg button{border:0;background:none;padding:6px 0;border-radius:6px;color:var(--mu);font-weight:600;cursor:pointer}
+.a .seg .on{background:var(--p2);color:var(--tx);box-shadow:0 0 0 1px var(--ln)}
+.a .fld{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.a .fld label{display:grid;gap:4px;font-size:11px;color:var(--mu)}
+.a .fld div{display:flex;justify-content:space-between;padding:7px 9px;border-radius:7px;background:var(--bg);border:1px solid var(--ln);color:var(--tx);font-variant-numeric:tabular-nums}
+.a .fld div span{color:var(--mu)}
+.a .clip{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:7px;border-radius:9px;cursor:pointer}
+.a .clip.on{background:var(--p2);box-shadow:inset 0 0 0 1px var(--ac)}
+.a .th{width:36px;height:36px;border-radius:6px;background:linear-gradient(160deg,#f4f1ea 40%,#ff7a59)}
+.a .clip:nth-child(3) .th{background:linear-gradient(160deg,#f4f1ea 40%,#3d7bff)}.a .clip:nth-child(4) .th{background:linear-gradient(160deg,#f4f1ea 40%,#18b87a)}
+.a .clip small,.a .bm small{display:block;color:var(--mu);font-variant-numeric:tabular-nums}
+.a .tag{font:600 10px system-ui;padding:3px 6px;border-radius:5px;background:var(--bg);color:var(--mu)}
+.a .bm{display:flex;gap:10px;align-items:center;padding:6px 7px;color:var(--tx)}.a .bm svg{color:#ff5d73}
+.a .tl{grid-column:1/-1;border-top:1px solid var(--ln);background:var(--p);display:grid;grid-template-rows:40px 22px 1fr 26px;min-height:0}
+.a .tr{display:flex;align-items:center;gap:6px;padding:0 12px}
+.a .play{width:30px;height:30px;border-radius:50%;border:0;background:var(--tx);color:#000;display:grid;place-items:center;cursor:pointer}
+.a .tc{font:600 13px ui-monospace,Consolas,monospace;margin-left:8px}.a .tc span{color:var(--mu)}
+.a .nudge{display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--bg);font:600 11px ui-monospace,Consolas,monospace}
+.a .nudge button{border:0;background:none;padding:5px 8px;border-radius:6px;color:var(--mu);cursor:pointer}.a .nudge b{padding:5px 8px;color:var(--ac)}
+.a .ruler{position:relative;margin:0 12px;border-bottom:1px solid var(--ln);font:10px ui-monospace,Consolas,monospace;color:var(--mu)}
+.a .ruler span{position:absolute;bottom:3px;padding-left:4px;border-left:1px solid var(--ln);height:12px;line-height:12px}
+.a .lane{position:relative;margin:8px 12px}
+.a .film{position:absolute;inset:0;border-radius:8px;opacity:.38;background:repeating-linear-gradient(90deg,#f4f1ea 0 3px,#d9d3c6 3px 30px,#ff7a59 30px 40px,#e9e4d8 40px 62px,#0e0f11 62px 64px)}
+.a .seg2{position:absolute;top:0;bottom:0;border-radius:8px;border:2px solid var(--ac);background:#ffb22422;overflow:hidden}
+.a .seg2 .film{opacity:1;border-radius:0}
+.a .seg2 em{position:absolute;left:6px;top:5px;font:600 11px system-ui;font-style:normal;padding:2px 6px;border-radius:4px;background:#000b;color:#fff}
+.a .seg2:before,.a .seg2:after{content:"";position:absolute;top:0;bottom:0;width:9px;background:var(--ac);z-index:1}.a .seg2:after{right:0}
+.a .seg2.dim{border-color:#6b7280;background:none}.a .seg2.dim:before,.a .seg2.dim:after{background:#6b7280}
+.a .mark{position:absolute;top:-8px;bottom:0;width:2px;background:#ff5d73}.a .mark:before{content:"";position:absolute;left:-4px;top:0;border:5px solid transparent;border-top:7px solid #ff5d73}
+.a .head{position:absolute;top:-30px;bottom:-4px;width:2px;background:#fff;z-index:2}.a .head:before{content:"";position:absolute;left:-5px;top:0;width:12px;height:12px;border-radius:3px 3px 8px 8px;background:#fff}
+.a .ov{margin:0 12px 10px;position:relative;border-radius:5px;background:var(--bg)}
+.a .ov i{position:absolute;top:4px;bottom:4px;border-radius:3px;background:var(--ac);opacity:.8}.a .ov u{position:absolute;inset:0 30% 0 0;border:1px solid var(--mu);border-radius:5px}
+
+/* ============ B: FOCUS ============ picture first: deep blue-black, soft glass, floating controls, clip cards */
+.b{--tx:#f3f4f8;--mu:#9aa0b4;--ac:#7c8cff;--ac2:#c06bff;
+  grid-template:1fr auto/1fr;background:radial-gradient(1200px 700px at 30% 20%,#232a4d 0,#0b0d18 60%);color:var(--tx);font:14px/1.4 "Segoe UI Variable Display","Segoe UI",system-ui;position:relative}
+.b .glass{background:#ffffff0f;border:1px solid #ffffff1c;backdrop-filter:blur(18px);border-radius:16px}
+.b .bar{position:absolute;left:18px;right:18px;top:14px;display:flex;align-items:center;gap:12px;z-index:3}
+.b .name{font-weight:700;font-size:15px;letter-spacing:-.01em}.b .name span{color:var(--mu);font-weight:500;margin-left:8px}
+.b .sp{flex:1}
+.b .pill{display:flex;gap:8px;align-items:center;padding:8px 14px;border-radius:999px;border:1px solid #ffffff1c;background:#ffffff0f;cursor:pointer}
+.b .exp{display:flex;gap:8px;align-items:center;padding:10px 20px;border-radius:999px;border:0;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;font-weight:700;cursor:pointer;box-shadow:0 8px 24px #7c8cff55}
+.b .main{display:grid;grid-template-columns:1fr 300px;gap:18px;padding:70px 18px 14px;min-height:0}
+.b .stage{display:grid;place-items:center;min-height:0;position:relative}
+.b .stage .phone{max-height:100%;border-radius:22px;box-shadow:0 30px 80px #000a,0 0 0 8px #ffffff10}
+.b .crop{outline:2px solid #fff;border-radius:10px}
+.b .float{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:6px 8px;border-radius:999px}
+.b .float button{width:34px;height:34px;border-radius:50%;border:0;background:none;display:grid;place-items:center;cursor:pointer;color:var(--tx)}
+.b .float .pl{width:42px;height:42px;background:#fff;color:#000}
+.b .float span{padding:0 10px;font:600 13px ui-monospace,Consolas,monospace;color:var(--mu)}.b .float span b{color:var(--tx)}
+.b .side{display:grid;gap:12px;align-content:start;overflow:auto}
+.b .card{padding:14px}
+.b h3{margin:0 0 10px;font-size:13px;font-weight:700}
+.b .fmt{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.b .fmt button{padding:9px 0;border-radius:11px;border:1px solid #ffffff1c;background:none;font-weight:700;font-size:12px;cursor:pointer;color:var(--mu)}
+.b .fmt .on{background:#fff;color:#000;border-color:#fff}
+.b .row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid #ffffff12;margin-top:9px;color:var(--mu)}
+.b .row b{color:var(--tx);font-weight:600}
+.b .sel{display:grid;gap:10px}
+.b .sel input{width:100%;padding:9px 12px;border-radius:11px;border:1px solid #ffffff1c;background:#0006;font-weight:600}
+.b .io{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.b .io div{padding:9px 11px;border-radius:11px;background:#0006;font:600 13px ui-monospace,Consolas,monospace}.b .io small{display:block;font:600 10px system-ui;color:var(--mu);letter-spacing:.06em}
+.b .nud{display:flex;gap:4px;margin-top:6px}.b .nud button{flex:1;padding:4px 0;border-radius:7px;border:0;background:#ffffff14;font:600 10px ui-monospace,Consolas,monospace;cursor:pointer}
+.b .dock{margin:0 18px 64px;padding:12px 14px 14px}
+.b .cards{display:flex;gap:8px;margin-bottom:12px}
+.b .cc{display:flex;gap:9px;align-items:center;padding:6px 12px 6px 6px;border-radius:12px;background:#ffffff0d;border:1px solid transparent;cursor:pointer}
+.b .cc.on{border-color:var(--ac);background:#7c8cff22}
+.b .cc i{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--ac),var(--ac2))}
+.b .cc:nth-child(2) i{background:linear-gradient(135deg,#ff9a6b,#ff5d9e)}.b .cc:nth-child(3) i{background:linear-gradient(135deg,#3ddc97,#28a7e8)}
+.b .cc b{display:block;font-size:13px}.b .cc small{color:var(--mu);font:11px ui-monospace,Consolas,monospace}
+.b .add{margin-left:auto;align-self:center;color:var(--mu);font-size:12px}
+.b .track{position:relative;height:54px;border-radius:14px;background:#0007;overflow:hidden}
+.b .wave{position:absolute;inset:0;opacity:.35;background:repeating-linear-gradient(90deg,#ffffff22 0 2px,transparent 2px 6px)}
+.b .r{position:absolute;top:6px;bottom:6px;border-radius:10px;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 4px 16px #7c8cff66}
+.b .r.two{background:linear-gradient(135deg,#ff9a6b,#ff5d9e);box-shadow:none;opacity:.75}.b .r.three{background:linear-gradient(135deg,#3ddc97,#28a7e8);box-shadow:none;opacity:.75}
+.b .r:before,.b .r:after{content:"";position:absolute;top:30%;bottom:30%;width:3px;border-radius:2px;background:#fff;left:6px}.b .r:after{left:auto;right:6px}
+.b .pin{position:absolute;top:0;width:12px;height:12px;margin-left:-6px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#ffd166}
+.b .ph{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 10px #fff}
+.b .tk{display:flex;justify-content:space-between;margin-top:6px;font:11px ui-monospace,Consolas,monospace;color:var(--mu)}
+
+/* ============ C: BENCH ============ instrument: warm black, hairlines, mono type, one orange accent, dense */
+.c{--bg:#111110;--ln:#2b2a27;--tx:#edebe6;--mu:#85827a;--ac:#ff5b1f;
+  grid-template:38px 1fr 208px/56px 1fr 280px;background:var(--bg);color:var(--tx);font:12px/1.35 "Cascadia Mono","JetBrains Mono",Consolas,ui-monospace,monospace}
+.c .top{grid-column:1/-1;display:flex;align-items:center;border-bottom:1px solid var(--ln)}
+.c .top>*{height:100%;display:flex;align-items:center;padding:0 14px;border-right:1px solid var(--ln)}
+.c .brand{width:56px;justify-content:center;padding:0;color:var(--ac);font-weight:700;font-size:14px}
+.c .top .mu{color:var(--mu)}.c .sp{flex:1}
+.c .kbd{color:var(--mu);border-right:0}.c kbd{font:inherit;padding:1px 5px;border:1px solid var(--ln);border-radius:3px;margin-right:5px;color:var(--tx)}
+.c .x{background:var(--ac);color:#000;font-weight:700;border:0;cursor:pointer;gap:8px}
+.c .rail{border-right:1px solid var(--ln);display:grid;align-content:start}
+.c .rail button{height:52px;border:0;border-bottom:1px solid var(--ln);background:none;color:var(--mu);display:grid;place-items:center;gap:2px;font-size:9px;cursor:pointer;padding:6px 0}
+.c .rail .on{color:var(--ac);box-shadow:inset 2px 0 var(--ac)}
+.c .stage{display:grid;place-items:center;padding:18px;min-height:0;position:relative;background:
+  linear-gradient(var(--ln) 1px,transparent 1px) 0 0/100% 40px,linear-gradient(90deg,var(--ln) 1px,transparent 1px) 0 0/40px 100%;background-color:#0c0c0b}
+.c .stage .phone{max-height:100%;border-radius:2px;box-shadow:0 0 0 1px var(--ln)}
+.c .crop{outline:1px solid var(--ac);border-radius:0}.c .crop i{border-radius:0;background:var(--ac)}
+.c .rd{position:absolute;left:14px;bottom:10px;color:var(--mu)}.c .rd b{color:var(--ac);font-weight:400}
+.c .insp{border-left:1px solid var(--ln);overflow:auto}
+.c .sec{border-bottom:1px solid var(--ln);padding:12px 14px}
+.c h3{margin:0 0 9px;font:inherit;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);display:flex;justify-content:space-between}
+.c .kv{display:grid;grid-template-columns:86px 1fr;row-gap:6px;align-items:center}
+.c .kv span{color:var(--mu)}.c .kv b{font-weight:400;padding:3px 7px;border:1px solid var(--ln);display:flex;justify-content:space-between}
+.c .kv b i{font-style:normal;color:var(--mu)}
+.c .opts{display:flex;border:1px solid var(--ln)}.c .opts span{flex:1;text-align:center;padding:3px 0;color:var(--mu);border-right:1px solid var(--ln)}.c .opts span:last-child{border:0}.c .opts .on{background:var(--tx);color:#000}
+.c .li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;padding:5px 0;align-items:baseline;cursor:pointer}
+.c .li span{color:var(--mu)}.c .li.on b{color:var(--ac)}.c .li b{font-weight:400}.c .li em{font-style:normal;color:var(--mu)}
+.c .tl{grid-column:1/-1;border-top:1px solid var(--ln);display:grid;grid-template-columns:56px 1fr;grid-template-rows:34px 1fr 1fr 22px;min-height:0}
+.c .tl>*{border-bottom:1px solid var(--ln)}
+.c .lb{border-right:1px solid var(--ln);display:grid;place-items:center;color:var(--mu);font-size:9px;letter-spacing:.1em}
+.c .ctl{display:flex;align-items:center;gap:14px;padding:0 14px}
+.c .ctl button{border:1px solid var(--ln);background:none;padding:3px 8px;cursor:pointer;color:var(--tx)}
+.c .big{font-size:17px;letter-spacing:.02em}.c .big span{color:var(--mu)}
+.c .ctl .n{display:flex}.c .ctl .n button{border-right-width:0;color:var(--mu)}.c .ctl .n button:last-child{border-right-width:1px}.c .ctl .n b{border:1px solid var(--ac);color:var(--ac);padding:3px 8px;font-weight:400}
+.c .ln{position:relative;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/48 - 1px),var(--ln) calc(100%/48 - 1px) calc(100%/48))}
+.c .cl{position:absolute;top:8px;bottom:8px;background:#ff5b1f26;border:1px solid var(--ac);border-width:1px 4px;display:flex;align-items:center;padding:0 8px;color:var(--ac);white-space:nowrap;overflow:hidden}
+.c .cl.off{border-color:var(--mu);background:#ffffff0a;color:var(--mu)}
+.c .mk{position:absolute;top:8px;bottom:8px;border-left:1px dashed var(--tx);padding-left:6px;display:flex;align-items:center;color:var(--tx);white-space:nowrap}
+.c .hd2{position:absolute;top:0;bottom:0;width:1px;background:var(--ac)}.c .hd2:before{content:"0:07.2";position:absolute;top:2px;left:4px;color:var(--ac);font-size:10px}
+.c .rl{position:relative;border-bottom:0;color:var(--mu);font-size:10px}.c .rl span{position:absolute;top:4px;padding-left:4px}
+</style>
+</head>
+<body data-v="a">
+
+<template id="phone"><div class="phone">
+  <div class="st"><span>9:41</span><span>5G ▮▮▮</span></div>
+  <div class="hd">Settings</div>
+  <div class="bd">
+    <div class="card"><i class="dot"></i><div style="flex:1"><div class="l"></div><div class="l s"></div></div><i class="sw"></i></div>
+    <div class="card"><i class="dot"></i><div style="flex:1"><div class="l"></div><div class="l s"></div></div><i class="sw"></i></div>
+    <div class="card"><i class="dot"></i><div style="flex:1"><div class="l"></div><div class="l s"></div></div></div>
+    <div class="card"><i class="dot"></i><div style="flex:1"><div class="l"></div><div class="l s"></div></div></div>
+  </div>
+  <div class="cta">Save changes</div>
+  <div class="crop"><i></i><i></i><i></i><i></i></div>
+</div></template>
+
+<svg style="display:none">
+  <symbol id="i-open" viewBox="0 0 16 16"><path d="M2 12V4h4l1.5 2H14v6z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 16 16"><path d="M6 4 3 7l3 3M3 7h6a4 4 0 0 1 0 8H7"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 16 16"><path d="m10 4 3 3-3 3M13 7H7a4 4 0 0 0 0 8h2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3v10l8-5z" fill="currentColor"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 16 16"><path d="M10 4 6 8l4 4"/></symbol>
+  <symbol id="i-next" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 16 16"><path d="M3 3v10M13 3v10M3 8h10"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 16 16"><path d="M4 14V2h8v12l-4-3z"/></symbol>
+  <symbol id="i-crop" viewBox="0 0 16 16"><path d="M4 1v11h11M1 4h11v11"/></symbol>
+  <symbol id="i-exp" viewBox="0 0 16 16"><path d="M8 10V2M5 5l3-3 3 3M3 10v4h10v-4"/></symbol>
+  <symbol id="i-sel" viewBox="0 0 16 16"><path d="m3 2 9 5-4 1.5L6.5 13z"/></symbol>
+</svg>
+
+<!-- ================= A ================= -->
+<div class="v a">
+  <div class="top">
+    <div class="logo"><b>L</b>LoopCut</div>
+    <div class="file">screen-recording-0412.mp4 · 0:48 · 1170×2532</div>
+    <div class="sp"></div>
+    <button class="ib" title="Open video"><svg><use href="#i-open"/></svg></button>
+    <button class="ib" title="Undo"><svg><use href="#i-undo"/></svg></button>
+    <button class="ib" title="Redo"><svg><use href="#i-redo"/></svg></button>
+    <button class="go"><svg><use href="#i-exp"/></svg>Export 3 clips</button>
+  </div>
+  <div class="stage">
+    <div class="tools">
+      <button class="ib" title="Select"><svg><use href="#i-sel"/></svg></button>
+      <button class="ib" title="New clip (N)"><svg><use href="#i-cut"/></svg></button>
+      <button class="ib" title="Bookmark (B)"><svg><use href="#i-mark"/></svg></button>
+      <button class="ib on" title="Crop (C)"><svg><use href="#i-crop"/></svg></button>
+    </div>
+    <span data-phone></span>
+  </div>
+  <div class="insp">
+    <div><h3>Clips</h3>
+      <div class="clip on"><i class="th"></i><div>Login flow<small>0:04.2 → 0:09.8 · 5.6 s</small></div><span class="tag">GIF</span></div>
+      <div class="clip"><i class="th"></i><div>Settings toggle<small>0:17.0 → 0:21.5 · 4.5 s</small></div><span class="tag">MP4</span></div>
+      <div class="clip"><i class="th"></i><div>Error toast<small>0:33.1 → 0:36.4 · 3.3 s</small></div><span class="tag">GIF</span></div>
+    </div>
+    <div><h3>Bookmarks</h3>
+      <div class="bm"><svg><use href="#i-mark"/></svg><div>Check this<small>0:12.5</small></div></div>
+      <div class="bm"><svg><use href="#i-mark"/></svg><div>Second attempt<small>0:28.0</small></div></div>
+    </div>
+    <div><h3>Export · Login flow</h3>
+      <div class="seg"><button class="on">GIF</button><button>WebP</button><button>WebM</button><button>MP4</button></div>
+      <div class="fld">
+        <label>Width<div>480<span>px</span></div></label>
+        <label>Frame rate<div>15<span>fps</span></div></label>
+        <label>Size target<div>10<span>MB</span></div></label>
+        <label>Crop<div>86 × 36<span>%</span></div></label>
+      </div>
+    </div>
+  </div>
+  <div class="tl">
+    <div class="tr">
+      <button class="ib"><svg><use href="#i-prev"/></svg></button>
+      <button class="play"><svg><use href="#i-play"/></svg></button>
+      <button class="ib"><svg><use href="#i-next"/></svg></button>
+      <div class="tc">0:07.200 <span>/ 0:48.200</span></div>
+      <div class="sp" style="flex:1"></div>
+      <div class="nudge"><button>−0.5</button><button>−0.1</button><b>IN 0:04.2</b><button>+0.1</button><button>+0.5</button></div>
+      <div class="nudge"><button>−0.5</button><button>−0.1</button><b>OUT 0:09.8</b><button>+0.1</button><button>+0.5</button></div>
+    </div>
+    <div class="ruler"><span style="left:0">0:00</span><span style="left:20.7%">0:10</span><span style="left:41.5%">0:20</span><span style="left:62.2%">0:30</span><span style="left:83%">0:40</span></div>
+    <div class="lane">
+      <div class="film"></div>
+      <div class="seg2" style="left:8.7%;width:11.6%"><div class="film"></div><em>Login flow</em></div>
+      <div class="seg2 dim" style="left:35.3%;width:9.3%"><div class="film"></div><em>Settings toggle</em></div>
+      <div class="seg2 dim" style="left:68.7%;width:6.8%"><div class="film"></div><em>Error toast</em></div>
+      <div class="mark" style="left:25.9%"></div><div class="mark" style="left:58.1%"></div>
+      <div class="head" style="left:14.9%"></div>
+    </div>
+    <div class="ov"><u></u><i style="left:8.7%;width:11.6%"></i><i style="left:35.3%;width:9.3%"></i><i style="left:68.7%;width:6.8%"></i></div>
+  </div>
+</div>
+
+<!-- ================= B ================= -->
+<div class="v b">
+  <div class="bar">
+    <div class="name">LoopCut<span>screen-recording-0412.mp4</span></div>
+    <div class="sp"></div>
+    <button class="pill"><svg><use href="#i-undo"/></svg></button>
+    <button class="pill"><svg><use href="#i-open"/></svg>Open</button>
+    <button class="exp"><svg><use href="#i-exp"/></svg>Export 3 clips</button>
+  </div>
+  <div class="main">
+    <div class="stage">
+      <span data-phone></span>
+      <div class="float glass">
+        <button><svg><use href="#i-prev"/></svg></button>
+        <button class="pl"><svg><use href="#i-play"/></svg></button>
+        <button><svg><use href="#i-next"/></svg></button>
+        <span><b>0:07.2</b> / 0:48.2</span>
+        <button title="Bookmark"><svg><use href="#i-mark"/></svg></button>
+        <button title="Crop" style="background:#fff;color:#000"><svg><use href="#i-crop"/></svg></button>
+      </div>
+    </div>
+    <div class="side">
+      <div class="card glass sel">
+        <h3 style="margin:0">Selected clip</h3>
+        <input value="Login flow">
+        <div class="io">
+          <div><small>IN</small>0:04.200<div class="nud"><button>−.5</button><button>−.1</button><button>+.1</button><button>+.5</button></div></div>
+          <div><small>OUT</small>0:09.800<div class="nud"><button>−.5</button><button>−.1</button><button>+.1</button><button>+.5</button></div></div>
+        </div>
+      </div>
+      <div class="card glass">
+        <h3>Export as</h3>
+        <div class="fmt"><button class="on">GIF</button><button>WebP</button><button>WebM</button><button>MP4</button></div>
+        <div class="row">Width<b>480 px</b></div>
+        <div class="row">Frame rate<b>15 fps</b></div>
+        <div class="row">Keep under<b>10 MB</b></div>
+        <div class="row">Crop<b>86% × 36%</b></div>
+      </div>
+    </div>
+  </div>
+  <div class="dock glass">
+    <div class="cards">
+      <div class="cc on"><i></i><div><b>Login flow</b><small>5.6 s · GIF</small></div></div>
+      <div class="cc"><i></i><div><b>Settings toggle</b><small>4.5 s · MP4</small></div></div>
+      <div class="cc"><i></i><div><b>Error toast</b><small>3.3 s · GIF</small></div></div>
+      <div class="add">Drag on the timeline to add a clip</div>
+    </div>
+    <div class="track">
+      <div class="wave"></div>
+      <div class="r" style="left:8.7%;width:11.6%"></div><div class="r two" style="left:35.3%;width:9.3%"></div><div class="r three" style="left:68.7%;width:6.8%"></div>
+      <div class="pin" style="left:25.9%"></div><div class="pin" style="left:58.1%"></div>
+      <div class="ph" style="left:14.9%"></div>
+    </div>
+    <div class="tk"><span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span><span>0:40</span><span>0:48</span></div>
+  </div>
+</div>
+
+<!-- ================= C ================= -->
+<div class="v c">
+  <div class="top">
+    <div class="brand">LC</div>
+    <div>screen-recording-0412.mp4</div>
+    <div class="mu">0:48.200</div><div class="mu">1170×2532</div><div class="mu">60 fps</div>
+    <div class="sp" style="border:0"></div>
+    <div class="kbd"><kbd>I</kbd><kbd>O</kbd>in/out <kbd style="margin-left:10px">N</kbd>clip <kbd style="margin-left:10px">B</kbd>mark <kbd style="margin-left:10px">C</kbd>crop</div>
+    <button class="x"><svg><use href="#i-exp"/></svg>EXPORT 3</button>
+  </div>
+  <div class="rail">
+    <button><svg><use href="#i-open"/></svg>OPEN</button>
+    <button><svg><use href="#i-cut"/></svg>CLIP</button>
+    <button><svg><use href="#i-mark"/></svg>MARK</button>
+    <button class="on"><svg><use href="#i-crop"/></svg>CROP</button>
+    <button><svg><use href="#i-undo"/></svg>UNDO</button>
+  </div>
+  <div class="stage"><span data-phone></span><div class="rd">CROP <b>x 0.07 y 0.24 w 0.86 h 0.36</b> → 480×446</div></div>
+  <div class="insp">
+    <div class="sec"><h3>Clips <span>3</span></h3>
+      <div class="li on"><span>c1</span><b>Login flow</b><em>5.600</em></div>
+      <div class="li"><span>c2</span><b>Settings toggle</b><em>4.500</em></div>
+      <div class="li"><span>c3</span><b>Error toast</b><em>3.300</em></div>
+    </div>
+    <div class="sec"><h3>Bookmarks <span>2</span></h3>
+      <div class="li"><span>b1</span><b>Check this</b><em>0:12.5</em></div>
+      <div class="li"><span>b2</span><b>Second attempt</b><em>0:28.0</em></div>
+    </div>
+    <div class="sec"><h3>Export · c1</h3>
+      <div class="kv">
+        <span>format</span><div class="opts"><span class="on">GIF</span><span>WEBP</span><span>WEBM</span><span>MP4</span></div>
+        <span>width</span><b>480<i>px</i></b>
+        <span>frame rate</span><b>15<i>fps</i></b>
+        <span>size target</span><b>10<i>MB</i></b>
+        <span>sound</span><b>off<i>gif</i></b>
+      </div>
+    </div>
+  </div>
+  <div class="tl">
+    <div class="lb">▶</div>
+    <div class="ctl">
+      <button>◀</button><button>PLAY</button><button>▶</button>
+      <div class="big">0:07.200 <span>/ 0:48.200</span></div>
+      <div style="flex:1"></div>
+      <span style="color:var(--mu)">IN</span><div class="n"><button>−.5</button><button>−.1</button><b>0:04.200</b><button>+.1</button><button>+.5</button></div>
+      <span style="color:var(--mu)">OUT</span><div class="n"><button>−.5</button><button>−.1</button><b>0:09.800</b><button>+.1</button><button>+.5</button></div>
+    </div>
+    <div class="lb">CLIPS</div>
+    <div class="ln">
+      <div class="cl" style="left:8.7%;width:11.6%">c1 Login flow</div><div class="cl off" style="left:35.3%;width:9.3%">c2 Settings toggle</div><div class="cl off" style="left:68.7%;width:6.8%">c3 Error toast</div>
+      <div class="hd2" style="left:14.9%"></div>
+    </div>
+    <div class="lb">MARKS</div>
+    <div class="ln"><div class="mk" style="left:25.9%">b1 Check this</div><div class="mk" style="left:58.1%">b2 Second attempt</div><div class="hd2" style="left:14.9%"></div></div>
+    <div class="lb" style="border-bottom:0"></div>
+    <div class="rl"><span style="left:0">0:00</span><span style="left:20.7%">0:10</span><span style="left:41.5%">0:20</span><span style="left:62.2%">0:30</span><span style="left:83%">0:40</span></div>
+  </div>
+</div>
+
+<div class="pick"><span>PROTOTYPE</span><button data-v="a">A · Studio</button><button data-v="b">B · Focus</button><button data-v="c">C · Bench</button></div>
+
+<script>
+document.querySelectorAll('[data-phone]').forEach(s=>s.replaceWith(document.getElementById('phone').content.cloneNode(true)))
+const set=v=>{document.body.dataset.v=v;document.querySelectorAll('.pick button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));history.replaceState(0,'','?v='+v)}
+document.querySelectorAll('.pick button').forEach(b=>b.onclick=()=>set(b.dataset.v))
+set(new URLSearchParams(location.search).get('v')||'a')
+addEventListener('keydown',e=>{const i='abc'.indexOf(document.body.dataset.v);if(e.key==='ArrowRight')set('abc'[(i+1)%3]);if(e.key==='ArrowLeft')set('abc'[(i+2)%3])})
+</script>
+</body>
+</html>
