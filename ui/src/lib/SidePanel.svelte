@@ -3,7 +3,7 @@
   import ExportSettings from './ExportSettings.svelte'
   import Icon from './Icon.svelte'
   import { effective } from './settings'
-  import { app, changeBookmark, changeClip, press, removeSelected, seek, select } from './state.svelte'
+  import { app, changeBookmark, changeClip, openMenu, press, removeSelected, seek, select } from './state.svelte'
   import Thumb from './Thumb.svelte'
   import { formatTime } from './timeline'
 
@@ -78,6 +78,7 @@
         class="row"
         class:selected={isSelected('clip', clip.id)}
         class:off={!clip.export}
+        oncontextmenu={(e) => openMenu(e, { kind: 'clip', id: clip.id })}
         onclick={() => {
           select({ kind: 'clip', id: clip.id })
           seek(clip.in)
@@ -100,6 +101,7 @@
     {#each project.bookmarks as bookmark (bookmark.id)}
       <button
         class="row mark"
+        oncontextmenu={(e) => openMenu(e, { kind: 'bookmark', id: bookmark.id })}
         class:selected={isSelected('bookmark', bookmark.id)}
         onclick={() => {
           select({ kind: 'bookmark', id: bookmark.id })

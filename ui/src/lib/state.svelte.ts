@@ -223,6 +223,16 @@ export const press = (action: () => void) => (event: MouseEvent) => {
   action()
 }
 
+/** The right-click menu: where it is open, or null. It is for whatever is selected. */
+export const menu = $state({ at: null as { x: number; y: number } | null })
+
+/** A right click on a clip or bookmark: selects it and opens the menu there. */
+export function openMenu(event: MouseEvent, selection: Selection) {
+  event.preventDefault()
+  select(selection)
+  menu.at = { x: event.clientX, y: event.clientY }
+}
+
 export function select(selection: Selection | null) {
   app.selection = selection
 }

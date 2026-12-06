@@ -2,7 +2,7 @@
   import { clipPart, drawn, movedClip, pastThreshold, setIn, setOut, type Range } from './edit'
   import { drawFrame, film, frameAt, loadFilm } from './film.svelte'
   import { preview } from './preview.svelte'
-  import { addClip, app, changeBookmark, changeClip, player, seek, select, sourceUrl } from './state.svelte'
+  import { addClip, app, changeBookmark, changeClip, openMenu, player, seek, select, sourceUrl } from './state.svelte'
   import {
     centerOn,
     CLIP_MARGIN,
@@ -56,7 +56,7 @@
 
   const ticks = $derived(rulerTicks(view, width))
   const x = (time: number) => timeToX(time, view, width)
-  const pointerX = (event: PointerEvent, element: HTMLElement) =>
+  const pointerX = (event: MouseEvent, element: HTMLElement) =>
     event.clientX - element.getBoundingClientRect().left
 
   /**
@@ -120,7 +120,7 @@
     frames()
   })
 
-  function hitAt(event: PointerEvent) {
+  function hitAt(event: MouseEvent) {
     return hitTest(
       pointerX(event, track),
       event.clientY - track.getBoundingClientRect().top,
@@ -130,6 +130,13 @@
       opened.project.bookmarks,
       app.selection?.kind === 'clip' ? app.selection.id : null,
     )
+  }
+
+  /** A right click on a clip or bookmark opens its menu; on empty space it does nothing. */
+  function menuTrack(event: MouseEvent) {
+    event.preventDefault()
+    const hit = hitAt(event)
+    if (hit.kind !== 'empty') openMenu(event, hit)
   }
 
   function pressTrack(event: PointerEvent) {
@@ -243,6 +250,7 @@
     onpointermove={moveTrack}
     onpointerup={releaseTrack}
     onpointercancel={() => (drag = null)}
+    oncontextmenu={menuTrack}
     role="application"
     aria-label="Timeline. Click to seek, drag to draw a clip, scroll to zoom, shift and scroll to pan."
   >

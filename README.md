@@ -69,6 +69,8 @@ loopcut --help
 
 In the window, open a video with the button, by dropping it on the window, or by naming it on the command line. Space plays and pauses, a click or drag on empty timeline space seeks, `,` and `.` step a frame, the wheel zooms at the cursor and shift+wheel pans. The window follows the Project file: an edit made by the command line or an Agent shows within a second. The Projects you opened lately are remembered (newest first, at most 20) in `recents.json` in `%APPDATA%\LoopCut` (macOS: `~/Library/Application Support/LoopCut`), or in the folder named by `LOOPCUT_DATA_DIR`.
 
+**Remove.** Right-click a Clip or Bookmark, on the timeline or in the side panel, and choose Remove; or select it and press Delete. Undo brings it back.
+
 **Crop.** Press `C`, then drag on the picture. With a Clip selected the Crop is that Clip's own; with nothing selected it is the Project's. The part that stays is drawn on the picture, with the rest dimmed, and the side panel can clear it (and, for a Clip, give back the Project's). Escape cancels a Crop you have not drawn yet.
 
 **Export settings.** The side panel edits the Project's format (GIF, WebP, WebM or MP4), width, frame rate, Size target (or none) and sound, or, with a Clip selected, that Clip's own: each setting shows the value the Clip inherits from the Project and can be changed for the Clip alone, then given back with its `reset` button.

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { onFileDrop, startPath } from './lib/api'
-  import { exporting, exportSelectedOrAll, followExport } from './lib/export.svelte'
+  import { exporting, exportSelectedOrAll, followExport, startExport } from './lib/export.svelte'
   import Icon from './lib/Icon.svelte'
   import Player from './lib/Player.svelte'
   import SidePanel from './lib/SidePanel.svelte'
@@ -13,6 +13,7 @@
     followProject,
     markIn,
     markOut,
+    menu,
     newClipAtPlayhead,
     open,
     pickAndOpen,
@@ -46,6 +47,10 @@
   function keydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
     if (event.altKey || !app.opened) return
+    if (menu.at) {
+      menu.at = null
+      if (event.key === 'Escape') return
+    }
     const key = event.key.toLowerCase()
     const field = target.closest<HTMLElement>('input, textarea, select')
     if ((event.ctrlKey || event.metaKey) && key === 'e') {
@@ -84,7 +89,11 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window
+  onkeydown={keydown}
+  onblur={() => (menu.at = null)}
+  onpointerdown={(e) => !(e.target as Element).closest('.menu') && (menu.at = null)}
+/>
 
 <div class="window" class:holding={holdingFile}>
   <header>
@@ -141,6 +150,20 @@
       <h1>Cut a video into loops</h1>
       <p>Open a video, or drop one on this window.</p>
       <button class="go" onclick={press(pickAndOpen)}><Icon name="open" />Open video</button>
+    </div>
+  {/if}
+
+  {#if menu.at && app.selection}
+    {@const chosen = app.selection}
+    <div class="menu" role="menu" style:left="{Math.min(menu.at.x, innerWidth - 190)}px" style:top="{Math.min(menu.at.y, innerHeight - 80)}px">
+      {#if chosen.kind === 'clip'}
+        <button role="menuitem" disabled={exporting.running} onclick={press(() => ((menu.at = null), startExport(chosen.id)))}>
+          <Icon name="export" />Export this clip
+        </button>
+      {/if}
+      <button role="menuitem" class="danger" onclick={press(() => ((menu.at = null), removeSelected()))}>
+        <Icon name="trash" />Remove {chosen.kind}
+      </button>
     </div>
   {/if}
 
@@ -287,6 +310,35 @@
     width: 20px;
     height: 20px;
     border-width: 5px;
+  }
+  .menu {
+    position: fixed;
+    z-index: 10;
+    display: grid;
+    min-width: 180px;
+    padding: 4px;
+    border: 1px solid var(--ln2);
+    border-radius: var(--rad);
+    background: var(--p);
+    box-shadow:
+      0 12px 32px #000a,
+      var(--hi);
+  }
+  .menu button {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--rad-s);
+    background: none;
+    text-align: left;
+  }
+  .menu button:not(:disabled):hover {
+    background: var(--r2);
+  }
+  .menu .danger {
+    color: var(--mark);
   }
   .holding {
     outline: 1.5px dashed var(--ac);
