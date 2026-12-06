@@ -68,6 +68,7 @@ fn open_source(
     let path = std::path::absolute(&path).map_err(|e| e.to_string())?;
     let loaded = project::open_or_create(&path).map_err(|e| e.to_string())?;
     let loaded_now = loaded.clone();
+    edit::remember(&loaded_now);
     let opened = Opened::from(loaded);
     grant(&app, &opened.source_path)?;
     // The list is a convenience: not being able to write it must not stop the video opening.

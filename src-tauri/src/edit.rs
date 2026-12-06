@@ -3,9 +3,15 @@
 //! the command line shows.
 
 use crate::gui::Opened;
-use loopcut_core::project::{self, ClipChange, Project};
+use loopcut_core::project::{self, ClipChange, Loaded, Project};
 use serde::Serialize;
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Each project as last edited, kept so that the next edit does not probe the source again (that
+/// takes longer than a drag can wait). The file stays the truth: every edit reads it afresh.
+static LAST_EDITED: Mutex<BTreeMap<PathBuf, Loaded>> = Mutex::new(BTreeMap::new());
 
 /// The project after an add, and the id the new clip or bookmark was given.
 #[derive(Serialize)]
@@ -15,15 +21,25 @@ pub struct Edited {
     opened: Opened,
 }
 
+/// Notes a project that was just opened, so even its first edit needs no probe of the source.
+pub fn remember(loaded: &Loaded) {
+    LAST_EDITED.lock().unwrap().insert(loaded.path.clone(), loaded.clone());
+}
+
 /// Applies `change` to the project file at `path` through the core, which refuses what breaks a
 /// rule and then leaves the file as it was.
 fn apply<T>(
     path: &Path,
     change: impl FnOnce(&mut Project) -> loopcut_core::Result<T>,
 ) -> Result<(Opened, T), String> {
-    project::update(path, change)
-        .map(|(loaded, result)| (loaded.into(), result))
-        .map_err(|e| e.to_string())
+    let mut known = LAST_EDITED.lock().unwrap();
+    let (loaded, result) = match known.get(path) {
+        Some(open) => project::update_open(open, change),
+        None => project::update(path, change),
+    }
+    .map_err(|e| e.to_string())?;
+    known.insert(loaded.path.clone(), loaded.clone());
+    Ok((loaded.into(), result))
 }
 
 #[tauri::command]
@@ -86,7 +102,6 @@ pub fn restore(path: &Path, project: Project) -> Result<Opened, String> {
 mod tests {
     use super::*;
     use loopcut_core::ffmpeg::find_tool;
-    use std::path::PathBuf;
 
     /// A project over a generated 2 s source, in a temp folder removed on drop.
     struct Folder(PathBuf);
@@ -140,6 +155,18 @@ mod tests {
         remove_bookmark(&f.file(), "b1").unwrap();
         let saved = f.on_disk();
         assert!(saved.clips.is_empty() && saved.bookmarks.is_empty());
+    }
+
+    #[test]
+    fn edits_go_on_without_probing_the_source_again() {
+        let f = Folder::new("known");
+        add_clip(&f.file(), 0.5, 1.5).unwrap();
+        // Probing the source is what takes the time, so a second edit must not need it.
+        std::fs::remove_file(f.0.join("demo.mp4")).unwrap();
+        set_clip(&f.file(), "c1", Some("kept".into()), None, None, None).unwrap();
+        let saved: Project =
+            serde_json::from_str(&std::fs::read_to_string(f.file()).unwrap()).unwrap();
+        assert_eq!(saved.clips[0].name, "kept");
     }
 
     #[test]
