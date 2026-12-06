@@ -742,6 +742,50 @@ fn project_export_settings_can_be_set_and_crop_can_be_set_and_cleared() {
 }
 
 #[test]
+fn the_size_target_starts_at_10_mb_and_can_be_cleared_and_taken_back() {
+    let s = Sandbox::started();
+    let src = s.source_arg();
+    assert_eq!(s.project()["settings"]["sizeTargetMb"], 10.0);
+    s.ok(&["settings", "set", src, "--no-size-target"]);
+    assert_eq!(s.project()["settings"]["sizeTargetMb"], Value::Null);
+    assert!(s.ok(&["show", src]).stdout.contains("no size target"));
+    s.ok(&["settings", "set", src, "--size-target", "3"]);
+    assert_eq!(s.project()["settings"]["sizeTargetMb"], 3.0);
+    s.ok(&["settings", "set", src, "--no-size-target"]);
+    s.ok(&["settings", "set", src, "--reset", "size-target"]);
+    assert_eq!(s.project()["settings"]["sizeTargetMb"], 10.0);
+
+    // A clip can have none while the project has one; resetting hands it back to the project.
+    s.ok(&["clip", "add", src, "--in", "1", "--out", "2"]);
+    s.ok(&["settings", "set", src, "--clip", "c1", "--no-size-target"]);
+    assert_eq!(
+        s.project()["clips"][0]["settings"],
+        json!({ "sizeTargetMb": null })
+    );
+    s.ok(&[
+        "settings",
+        "set",
+        src,
+        "--clip",
+        "c1",
+        "--reset",
+        "size-target",
+    ]);
+    assert!(s.project()["clips"][0].get("settings").is_none());
+    s.refused(
+        &[
+            "settings",
+            "set",
+            src,
+            "--size-target",
+            "2",
+            "--no-size-target",
+        ],
+        "cannot be used with",
+    );
+}
+
+#[test]
 fn a_clip_can_override_settings_and_crop_and_clear_the_override() {
     let s = Sandbox::started();
     let src = s.source_arg();
