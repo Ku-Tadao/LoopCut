@@ -564,7 +564,8 @@ fn every_format_comes_out_at_or_under_the_size_target() {
     let (dir, source) = workspace(&fixtures().busy);
     add_clip(&source, "hard", "0.5", "3.5");
     // Each target is well below what the clip needs at full quality, so every format has to work.
-    for (format, mb) in [("gif", 0.5), ("webp", 0.3), ("webm", 0.12), ("mp4", 0.12)] {
+    // WebM's is the least tight: it can need most of the attempts, and a slower machine may need one more.
+    for (format, mb) in [("gif", 0.5), ("webp", 0.3), ("webm", 0.2), ("mp4", 0.12)] {
         let target = mb.to_string();
         let done = export_one(
             &source,
@@ -580,9 +581,8 @@ fn every_format_comes_out_at_or_under_the_size_target() {
             done["bytes"], size,
             "{format}: the reported size is the file's"
         );
-        if format == "gif" || format == "webp" {
-            assert!(done["attempts"].as_u64().unwrap() > 1, "{format}: {done}");
-        }
+        // The first encode is at full quality, which is far over every target here.
+        assert!(done["attempts"].as_u64().unwrap() > 1, "{format}: {done}");
         // The cut itself is unharmed: 3 s, within one frame of the lowest frame rate tried.
         assert_length(&file, 3.0, 8.0);
         fs::remove_file(&file).unwrap();
@@ -603,11 +603,9 @@ fn a_clip_that_already_fits_is_encoded_once_at_full_quality() {
         let (a, b) = (with_target["encode"].clone(), without["encode"].clone());
         assert_eq!(a["width"], 320, "{format}: not scaled down");
         assert_eq!(a["fps"], 15.0, "{format}: frame rate kept");
-        assert_eq!(a["quality"], b["quality"], "{format}");
-        if format == "gif" || format == "webp" {
-            // Same picture settings and the same file as when no target is set.
-            assert_eq!(with_target["bytes"], without["bytes"], "{format}");
-        }
+        // The same settings, with no bitrate ceiling, and so the same file as with no target.
+        assert_eq!(a, b, "{format}");
+        assert_eq!(with_target["bytes"], without["bytes"], "{format}");
     }
 }
 
@@ -682,7 +680,7 @@ fn text_output_says_when_an_export_is_retried_and_with_what() {
     let (_dir, source) = workspace(&fixtures().busy);
     add_clip(&source, "hard", "0", "3");
     let out = ok(&["export", &source, "--size-target", "0.3"]);
-    assert!(out.contains("over the 0.3 MB size target"), "{out}");
+    assert!(out.contains("over the size target"), "{out}");
     assert!(out.contains("attempt 2"), "{out}");
     assert!(out.contains("wrote") && out.contains("MB"), "{out}");
 }

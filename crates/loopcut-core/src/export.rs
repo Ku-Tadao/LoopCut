@@ -32,19 +32,13 @@ pub enum Progress<'a> {
         index: usize,
         total: usize,
     },
-    /// How much of the clip is encoded, from 0 to 1. With a size target this starts over for
-    /// each attempt.
+    /// How much of the clip is encoded, from 0 to 1, by attempt number `attempt` (counting from
+    /// 1) with the settings `encode`. With a size target the fraction starts over for each
+    /// attempt; one after the first means the attempt before it was over the target.
     Encoding {
         clip: &'a Clip,
         fraction: f64,
-    },
-    /// An attempt came out `size` bytes, over the size target of `target` bytes, so attempt
-    /// number `attempt` (counting from 2) is starting with these other settings.
-    Retrying {
-        clip: &'a Clip,
         attempt: usize,
-        size: u64,
-        target: u64,
         encode: &'a Encode,
     },
     Finished {
@@ -195,15 +189,12 @@ pub fn plan(settings: &Settings, facts: &SourceFacts) -> Result<Encode> {
     })
 }
 
-/// The first encode to try for a clip of `seconds` that has to come out at most `target` bytes:
-/// `e` itself for GIF and WebP, which only shrink when they miss; for WebM and MP4 `e` with a
-/// bitrate cap worked out from the target and the length. The cap leaves room for the sound
-/// (a fifth of the bits, but within the usual range for the codec) and for the container. A
-/// clip that is small anyway stays under the cap and is not degraded by it.
-fn start(e: &Encode, target: u64, seconds: f64) -> Encode {
-    if !matches!(e.format, Format::Webm | Format::Mp4) {
-        return e.clone();
-    }
+/// `e`, a WebM or MP4 encode that came out over `target` bytes, with a bitrate cap worked out
+/// from the target and the length of the clip, `seconds`. The cap leaves room for the sound (a
+/// fifth of the bits, but within the usual range for the codec) and for the container. It is
+/// only used after an encode with no cap came out over, so a clip that fits is never held back
+/// by it.
+fn capped(e: &Encode, target: u64, seconds: f64) -> Encode {
     let total = target as f64 * 8.0 * AIM / seconds;
     let (least, most) = if e.format == Format::Webm {
         (32_000.0, 96_000.0)
@@ -229,7 +220,8 @@ fn start(e: &Encode, target: u64, seconds: f64) -> Encode {
 /// The encode to try after `last`, which was the `tried`th and came out `size` bytes, over
 /// `target`; `None` when nothing smaller is left to try. `first` is the planned encode.
 /// GIF and WebP take the next rung of their ladder, skipping a rung that would change nothing.
-/// WebM and MP4 scale the bitrate cap by how far the video part of the file was over its share.
+/// WebM and MP4 first get a bitrate cap from the target (`capped`), then scale it by how far the
+/// video part of the file was over its share.
 fn lower(
     first: &Encode,
     last: &Encode,
@@ -251,8 +243,11 @@ fn lower(
             } else {
                 0.0
             };
+            let Some(cap) = last.bitrate else {
+                return Some(capped(first, target, seconds));
+            };
             let scale = ((RETRY_AIM * target as f64 - sound) / (size as f64 - sound)).max(0.0);
-            let bitrate = ((last.bitrate? as f64 * scale) as u64).max(MIN_VIDEO_BITRATE);
+            let bitrate = ((cap as f64 * scale) as u64).max(MIN_VIDEO_BITRATE);
             return (Some(bitrate) != last.bitrate).then(|| Encode {
                 bitrate: Some(bitrate),
                 ..last.clone()
@@ -487,11 +482,16 @@ fn fit(
 ) -> Result<Fitted> {
     let seconds = clip.out_point - clip.in_point;
     let target = target_mb.map(|mb| (mb * 1_000_000.0) as u64);
-    let mut e = target.map_or_else(|| first.clone(), |t| start(first, t, seconds));
+    let mut e = first.clone();
     let mut smallest = u64::MAX;
     for attempt in 1.. {
         encode(source, clip, &e, out, cancel, &mut |fraction| {
-            progress(Progress::Encoding { clip, fraction });
+            progress(Progress::Encoding {
+                clip,
+                fraction,
+                attempt,
+                encode: &e,
+            });
         })?;
         let bytes = std::fs::metadata(out)
             .map_err(|e| Error(format!("cannot read {}: {e}", out.display())))?
@@ -514,13 +514,6 @@ fn fit(
                 if attempt == 1 { "" } else { "s" },
             )));
         };
-        progress(Progress::Retrying {
-            clip,
-            attempt: attempt + 1,
-            size: bytes,
-            target,
-            encode: &next,
-        });
         e = next;
     }
     unreachable!("`lower` ends the loop")
@@ -810,33 +803,42 @@ mod tests {
     }
 
     #[test]
-    fn the_first_bitrate_comes_from_the_target_and_the_length() {
+    fn the_bitrate_cap_comes_from_the_target_and_the_length() {
         // 1 MB over 4 s is 2,000,000 bit/s; 93 % of it is aimed for.
-        let silent = start(&encode_of(Format::Mp4, 480, 15, false), 1_000_000, 4.0);
+        let silent = capped(&encode_of(Format::Mp4, 480, 15, false), 1_000_000, 4.0);
         assert_eq!(silent.bitrate, Some(1_860_000));
         // Sound takes a fifth of that, within 48 to 128 kbit/s for AAC and 32 to 96 for Opus.
-        let with = start(&encode_of(Format::Mp4, 480, 15, true), 1_000_000, 4.0);
+        let with = capped(&encode_of(Format::Mp4, 480, 15, true), 1_000_000, 4.0);
         assert_eq!(with.audio_bitrate, 128_000);
         assert_eq!(with.bitrate, Some(1_860_000 - 128_000));
-        let quiet = start(&encode_of(Format::Webm, 480, 15, true), 50_000, 4.0);
+        let quiet = capped(&encode_of(Format::Webm, 480, 15, true), 50_000, 4.0);
         assert_eq!(quiet.audio_bitrate, 32_000);
         // A target no bitrate can meet still gets a bitrate to try, at the floor.
-        let tiny = start(&encode_of(Format::Webm, 480, 15, false), 100, 4.0);
+        let tiny = capped(&encode_of(Format::Webm, 480, 15, false), 100, 4.0);
         assert_eq!(tiny.bitrate, Some(MIN_VIDEO_BITRATE));
-        // GIF and WebP are not changed by a target: they only shrink after a miss.
-        let gif = encode_of(Format::Gif, 480, 15, false);
-        assert_eq!(start(&gif, 1_000_000, 4.0), gif);
+    }
+
+    #[test]
+    fn webm_and_mp4_are_capped_only_after_an_uncapped_encode_is_over() {
+        for format in [Format::Webm, Format::Mp4] {
+            let first = encode_of(format, 480, 15, false);
+            assert_eq!(first.bitrate, None);
+            let next = lower(&first, &first, 1, 1_050_000, 1_000_000, 4.0).unwrap();
+            assert_eq!(next, capped(&first, 1_000_000, 4.0), "{format}");
+        }
     }
 
     #[test]
     fn an_overshoot_scales_the_bitrate_down_until_the_floor() {
-        let first = start(&encode_of(Format::Mp4, 480, 15, false), 1_000_000, 4.0);
+        let planned = encode_of(Format::Mp4, 480, 15, false);
+        let first = capped(&planned, 1_000_000, 4.0);
         // 1,050,000 bytes where 900,000 (90 % of the target) is wanted.
-        let next = lower(&first, &first, 1, 1_050_000, 1_000_000, 4.0).unwrap();
+        let next = lower(&planned, &first, 2, 1_050_000, 1_000_000, 4.0).unwrap();
         assert_eq!(next.bitrate, Some(1_594_285));
         // Sound is not scaled: 128 kbit/s for 4 s is 64,000 bytes of the 1,050,000.
-        let loud = start(&encode_of(Format::Mp4, 480, 15, true), 1_000_000, 4.0);
-        let next = lower(&loud, &loud, 1, 1_050_000, 1_000_000, 4.0).unwrap();
+        let planned_loud = encode_of(Format::Mp4, 480, 15, true);
+        let loud = capped(&planned_loud, 1_000_000, 4.0);
+        let next = lower(&planned_loud, &loud, 2, 1_050_000, 1_000_000, 4.0).unwrap();
         assert_eq!(
             next.bitrate,
             Some((1_732_000.0 * 836_000.0 / 986_000.0) as u64)
@@ -848,9 +850,9 @@ mod tests {
             bitrate: Some(MIN_VIDEO_BITRATE),
             ..first.clone()
         };
-        assert_eq!(lower(&first, &floor, 2, 5_000_000, 1_000_000, 4.0), None);
+        assert_eq!(lower(&planned, &floor, 3, 5_000_000, 1_000_000, 4.0), None);
         assert_eq!(
-            lower(&first, &next, MAX_ATTEMPTS, 2_000_000, 1_000_000, 4.0),
+            lower(&planned, &next, MAX_ATTEMPTS, 2_000_000, 1_000_000, 4.0),
             None
         );
     }

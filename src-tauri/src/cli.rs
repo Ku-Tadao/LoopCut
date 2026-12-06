@@ -429,6 +429,8 @@ fn execute(command: Command, json: bool) -> Result<()> {
             let on_ctrl_c = Arc::clone(&cancel);
             // If no handler can be set, Ctrl-C ends the process as usual.
             let _ = ctrlc::set_handler(move || on_ctrl_c.store(true, Ordering::Relaxed));
+            // The attempt of the clip being exported that was last announced.
+            let mut tried = 1;
             let result = export::export(
                 &loaded,
                 a.clip.as_deref(),
@@ -441,22 +443,18 @@ fn execute(command: Command, json: bool) -> Result<()> {
                     }
                     match progress {
                         Progress::Started { clip, index, total } => {
+                            tried = 1;
                             println!(
                                 "[{index}/{total}] exporting clip {} {:?}",
                                 clip.id, clip.name
                             );
                         }
-                        Progress::Retrying {
-                            attempt,
-                            size,
-                            target,
-                            encode,
-                            ..
-                        } => println!(
-                            "  {} MB is over the {} MB size target; attempt {attempt}: {encode}",
-                            megabytes(size),
-                            megabytes(target)
-                        ),
+                        Progress::Encoding {
+                            attempt, encode, ..
+                        } if attempt > tried => {
+                            tried = attempt;
+                            println!("  over the size target; attempt {attempt}: {encode}");
+                        }
                         Progress::Finished { file, .. } => {
                             let size = std::fs::metadata(file).map_or(0, |m| m.len());
                             println!("  wrote {} ({} MB)", file.display(), megabytes(size));

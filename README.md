@@ -90,7 +90,7 @@ loopcut export demo.mp4 --clip c1 --format mp4 --width 720 --audio --out clips/
 
 A new Project has a Size target of 10 MB (1 MB is 1,000,000 bytes), which can be changed per Project or per Clip, or cleared (`null` in the file). With one set, every file is at or under it:
 
-- WebM and MP4 are encoded at the normal quality with a ceiling on the bitrate worked out from the Size target and the Clip's length (leaving room for sound). A Clip that fits anyway is encoded once and is not degraded by the ceiling. If the file comes out over, the ceiling is lowered by how far over it was and the Clip is encoded again.
+- WebM and MP4 are encoded at the normal quality first. If that is over, the Clip is encoded again with a ceiling on the bitrate worked out from the Size target and the Clip's length (leaving room for sound), and each further attempt lowers the ceiling by how far over the last one was. A Clip that fits anyway is encoded once and comes out exactly as it would with no Size target.
 - GIF and WebP are encoded at full quality first. If that is over, they are retried down a fixed ladder of five rungs, each lower than the last: fewer colours (GIF) or lower quality (WebP), then a lower frame rate (15, 12, 10, then 8 fps), then a narrower picture (85, 70, 55, then 40 % of the planned width, but not below 160 px). It stops at the first rung that fits.
 - A Clip that does not fit even on the last attempt fails, with a line that names the Clip and the Size target and says how far over the smallest file was. Its files are removed; Clips finished before it stay. The exit code is 1.
 
