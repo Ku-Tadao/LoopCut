@@ -44,6 +44,7 @@ pub enum Command {
 }
 
 #[derive(Subcommand)]
+#[command(subcommand_required = true, arg_required_else_help = false)]
 pub enum ClipCommand {
     /// Add a clip.
     Add {
@@ -83,6 +84,7 @@ pub enum ClipCommand {
 }
 
 #[derive(Subcommand)]
+#[command(subcommand_required = true, arg_required_else_help = false)]
 pub enum BookmarkCommand {
     /// Add a bookmark.
     Add {
@@ -108,6 +110,7 @@ pub enum BookmarkCommand {
 }
 
 #[derive(Subcommand)]
+#[command(subcommand_required = true, arg_required_else_help = false)]
 pub enum SettingsCommand {
     /// Set export settings. With --clip they apply to that clip alone and replace the project's.
     Set(SetSettings),
@@ -123,11 +126,11 @@ pub struct SetSettings {
     #[arg(long)]
     format: Option<Format>,
     /// Width in pixels.
-    #[arg(long)]
-    width: Option<u32>,
-    /// Frames per second.
-    #[arg(long)]
-    fps: Option<u32>,
+    #[arg(long, allow_negative_numbers = true)]
+    width: Option<i64>,
+    /// Frames per second, a whole number.
+    #[arg(long, allow_negative_numbers = true)]
+    fps: Option<i64>,
     /// Size target in MB (1 MB = 1,000,000 bytes).
     #[arg(long, value_name = "MB", allow_negative_numbers = true)]
     size_target: Option<f64>,
@@ -179,7 +182,7 @@ pub fn parse() -> Cli {
         if !e.use_stderr() {
             e.exit();
         }
-        // "error: <reason>", or "error: <what is missing>:" followed by the names on the next line.
+        // "error: <reason>", or "error: <what is missing>:" followed by one line per name.
         let text = e.to_string();
         let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
         let mut reason = lines
@@ -188,7 +191,8 @@ pub fn parse() -> Cli {
             .trim_start_matches("error: ")
             .to_string();
         if reason.ends_with(':') {
-            reason += &format!(" {}", lines.next().unwrap_or_default());
+            let names: Vec<_> = lines.take_while(|l| l.starts_with(['-', '<'])).collect();
+            reason += &format!(" {}", names.join(", "));
         }
         eprintln!("loopcut: {reason}");
         std::process::exit(2)

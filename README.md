@@ -32,6 +32,8 @@ loopcut --help
 
 The command line edits the Project file (`demo.mp4.loopcut.json`, beside the Source). Every command takes the Source or the Project file, accepts `--json`, and on failure exits non-zero with one line on stderr. A refused change leaves the file as it was.
 
+Width and fps are whole numbers (so 29.97 fps cannot be set). A Source must have moving picture: a still image, or audio with cover art, is refused.
+
 ```sh
 loopcut init demo.mp4                                   # create the Project
 loopcut info demo.mp4                                   # length, upright picture size, frame rate, sound

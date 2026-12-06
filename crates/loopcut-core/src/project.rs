@@ -8,6 +8,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const VERSION: u32 = 1;
 /// A project for `demo.mp4` is `demo.mp4.loopcut.json`.
@@ -234,8 +235,9 @@ impl FromStr for Field {
 #[derive(Debug, Default)]
 pub struct SettingsChange {
     pub format: Option<Format>,
-    pub width: Option<u32>,
-    pub fps: Option<u32>,
+    /// Signed so that a negative number reaches the rule and is refused by name.
+    pub width: Option<i64>,
+    pub fps: Option<i64>,
     pub size_target_mb: Option<f64>,
     pub audio: Option<bool>,
     /// `Some(None)` clears the crop.
@@ -385,8 +387,8 @@ impl Project {
             }
         }
         o.format = change.format.or(o.format);
-        o.width = change.width.or(o.width);
-        o.fps = change.fps.or(o.fps);
+        o.width = whole("width", change.width, RULE_WIDTH)?.or(o.width);
+        o.fps = whole("fps", change.fps, RULE_FPS)?.or(o.fps);
         o.size_target_mb = change.size_target_mb.or(o.size_target_mb);
         o.audio = change.audio.or(o.audio);
         o.crop = change.crop.or(o.crop);
@@ -455,6 +457,18 @@ impl Project {
     }
 }
 
+/// A width or frame rate from outside: a positive whole number or a refusal naming `rule`.
+fn whole(what: &str, value: Option<i64>, rule: &str) -> Result<Option<u32>> {
+    value
+        .map(|v| {
+            u32::try_from(v)
+                .ok()
+                .filter(|v| *v > 0)
+                .ok_or_else(|| broke(format!("{what} is {v}"), rule))
+        })
+        .transpose()
+}
+
 fn check_settings(who: &str, s: &Overrides) -> Result<()> {
     if s.width == Some(0) {
         return Err(broke(format!("{who}: width is 0"), RULE_WIDTH));
@@ -508,8 +522,13 @@ pub fn project_path(arg: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// Creates the project file beside `source`. Never replaces an existing one.
-pub fn create(source: &Path) -> Result<Loaded> {
+/// Creates the project file beside the source. `arg` is the source video or, like everywhere
+/// else, the project file for it. Never replaces an existing project.
+pub fn create(arg: &Path) -> Result<Loaded> {
+    let source = arg
+        .to_str()
+        .and_then(|a| a.strip_suffix(FILE_SUFFIX))
+        .map_or(arg, Path::new);
     let facts = probe(source)?;
     let name = source.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
         Error(format!(
@@ -595,7 +614,13 @@ fn save(path: &Path, project: &Project) -> Result<()> {
         .map_err(|e| Error(format!("cannot write project: {e}")))?;
     text.push('\n');
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    // Unique per call, not just per process: callers in one process may save at the same time.
+    static SAVES: AtomicU64 = AtomicU64::new(0);
+    let temp = path.with_file_name(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        SAVES.fetch_add(1, Ordering::Relaxed)
+    ));
     let write = || -> std::io::Result<()> {
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(text.as_bytes())?;
@@ -729,6 +754,53 @@ mod tests {
         }
         edited(|p| p.set_settings(None, crop(0.0, 0.0, 1.0, 1.0))).unwrap();
         edited(|p| p.set_settings(None, crop(0.1, 0.2, 0.8, 0.4))).unwrap();
+    }
+
+    #[test]
+    fn a_negative_width_or_fps_is_refused_by_the_rule_like_zero() {
+        for (width, fps, rule) in [(Some(-5), None, RULE_WIDTH), (None, Some(-1), RULE_FPS)] {
+            refused(
+                edited(|p| {
+                    p.set_settings(
+                        None,
+                        SettingsChange {
+                            width,
+                            fps,
+                            ..Default::default()
+                        },
+                    )
+                }),
+                rule,
+            );
+        }
+    }
+
+    #[test]
+    fn saving_at_the_same_time_never_fails_or_leaves_a_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("loopcut-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("demo.mp4.loopcut.json");
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    (0..30)
+                        .try_for_each(|_| save(&path, &project()))
+                        .map_err(|e| e.0)
+                })
+            })
+            .collect();
+        let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            results.iter().all(std::result::Result::is_ok),
+            "{results:?}"
+        );
+        assert_eq!(names, ["demo.mp4.loopcut.json"]);
     }
 
     #[test]

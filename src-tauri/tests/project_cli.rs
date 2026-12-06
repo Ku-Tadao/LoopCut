@@ -8,15 +8,43 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use tempfile::TempDir;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 // ---- fixtures: 5 s, 320x240, 30 fps colour test pattern -------------------------------------
 
 struct Fixtures {
-    _dir: TempDir,
     with_sound: PathBuf,
     silent: PathBuf,
     rotated: PathBuf,
+    /// An mp3 with a picture attached as its cover: audio that has a "video" stream.
+    cover_art: PathBuf,
+    /// One still picture.
+    still: PathBuf,
+}
+
+/// A temp folder removed on drop.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> TempDir {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "loopcut-test-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 fn ffmpeg(args: &[&std::ffi::OsStr]) {
@@ -37,11 +65,17 @@ fn ffmpeg(args: &[&std::ffi::OsStr]) {
 fn fixtures() -> &'static Fixtures {
     static FIXTURES: OnceLock<Fixtures> = OnceLock::new();
     FIXTURES.get_or_init(|| {
-        let dir = tempfile::tempdir().unwrap();
-        let (with_sound, silent, rotated) = (
-            dir.path().join("with-sound.mp4"),
-            dir.path().join("silent.mp4"),
-            dir.path().join("rotated.mp4"),
+        // Cargo's scratch folder for integration tests, wiped on `cargo clean`. A static is never
+        // dropped, so the fixtures cannot live in a `TempDir`; each run starts from an empty folder.
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fixtures");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (with_sound, silent, rotated, cover_art, still) = (
+            dir.join("with-sound.mp4"),
+            dir.join("silent.mp4"),
+            dir.join("rotated.mp4"),
+            dir.join("cover-art.mp3"),
+            dir.join("still.jpg"),
         );
         let video = "testsrc2=size=320x240:rate=30:duration=5";
         let encode = |extra: &[&str], out: &Path| {
@@ -83,11 +117,41 @@ fn fixtures() -> &'static Fixtures {
             "copy".as_ref(),
             rotated.as_os_str(),
         ]);
+        let picture = "testsrc2=size=64x64:rate=1:duration=1";
+        ffmpeg(&[
+            "-f".as_ref(),
+            "lavfi".as_ref(),
+            "-i".as_ref(),
+            picture.as_ref(),
+            "-frames:v".as_ref(),
+            "1".as_ref(),
+            still.as_os_str(),
+        ]);
+        ffmpeg(&[
+            "-f".as_ref(),
+            "lavfi".as_ref(),
+            "-i".as_ref(),
+            "sine=frequency=440:duration=3".as_ref(),
+            "-i".as_ref(),
+            still.as_os_str(),
+            "-map".as_ref(),
+            "0".as_ref(),
+            "-map".as_ref(),
+            "1".as_ref(),
+            "-c:a".as_ref(),
+            "libmp3lame".as_ref(),
+            "-c:v".as_ref(),
+            "mjpeg".as_ref(),
+            "-disposition:v".as_ref(),
+            "attached_pic".as_ref(),
+            cover_art.as_os_str(),
+        ]);
         Fixtures {
-            _dir: dir,
             with_sound,
             silent,
             rotated,
+            cover_art,
+            still,
         }
     })
 }
@@ -107,7 +171,7 @@ struct Run {
 
 impl Sandbox {
     fn with(source: &Path) -> Sandbox {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TempDir::new();
         let copy = dir.path().join("demo.mp4");
         fs::copy(source, &copy).unwrap();
         Sandbox { dir, source: copy }
@@ -146,6 +210,18 @@ impl Sandbox {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         }
+    }
+    /// Runs a command that must fail because there is no project, and returns the command line
+    /// the message suggests.
+    fn refused_with_hint(&self, args: &[&str]) -> String {
+        let run = self.run(args);
+        assert_ne!(run.code, 0);
+        run.stderr
+            .split("create one with: ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no hint in {:?}", run.stderr))
+            .trim()
+            .to_string()
     }
     fn ok(&self, args: &[&str]) -> Run {
         let run = self.run(args);
@@ -218,6 +294,36 @@ fn init_on_a_file_that_is_not_a_video_is_refused_and_writes_nothing() {
     assert_ne!(run.code, 0);
     assert!(run.stderr.contains("notes.txt"), "{}", run.stderr);
     assert!(!s.dir.path().join("notes.txt.loopcut.json").exists());
+}
+
+#[test]
+fn init_takes_the_project_path_too_and_the_hint_for_a_missing_project_works_as_typed() {
+    let s = Sandbox::new();
+    let hint = s.refused_with_hint(&["show", &s.project_arg()]);
+    assert!(hint.starts_with("loopcut init "), "{hint}");
+    let init: Vec<&str> = hint.split_whitespace().skip(1).collect();
+    s.ok(&init);
+    assert_eq!(s.project()["source"], "demo.mp4");
+}
+
+#[test]
+fn init_on_a_picture_or_on_audio_with_cover_art_is_refused_and_writes_nothing() {
+    // Each keeps its own file name: FFmpeg reads a .jpg as an image sequence, a .mp3 as audio.
+    for source in [&fixtures().still, &fixtures().cover_art] {
+        let s = Sandbox::new();
+        let copy = s.dir.path().join(source.file_name().unwrap());
+        fs::copy(source, &copy).unwrap();
+        let arg = copy.to_str().unwrap();
+        s.refused(&["init", arg], "is not a video LoopCut can use");
+        s.refused(&["info", arg], "is not a video LoopCut can use");
+        assert!(!project_beside(&copy).exists());
+    }
+}
+
+fn project_beside(source: &Path) -> PathBuf {
+    let mut name = source.as_os_str().to_owned();
+    name.push(".loopcut.json");
+    PathBuf::from(name)
 }
 
 #[test]
@@ -497,6 +603,18 @@ fn every_validation_rule_refuses_with_its_name_and_leaves_the_file_alone() {
             "fps must be positive",
         ),
         (
+            &["settings", "set", src, "--width", "-1"],
+            "width must be positive",
+        ),
+        (
+            &["settings", "set", src, "--fps", "-3"],
+            "fps must be positive",
+        ),
+        (
+            &["settings", "set", src, "--clip", "c1", "--width", "-1"],
+            "width must be positive",
+        ),
+        (
             &["settings", "set", src, "--size-target", "0"],
             "size target must be positive",
         ),
@@ -774,6 +892,29 @@ fn json_may_come_before_or_after_the_subcommand() {
     let before = s.ok(&["--json", "show", s.source_arg()]).stdout;
     let after = s.ok(&["show", s.source_arg(), "--json"]).stdout;
     assert_eq!(before, after);
+}
+
+#[test]
+fn a_usage_mistake_says_what_is_missing() {
+    let s = Sandbox::started();
+    for (args, wanted) in [
+        (&["clip"][..], &["subcommand"][..]),
+        (&["bookmark"], &["subcommand"]),
+        (&["settings"], &["subcommand"]),
+        (&["clip", "add"], &["<PATH>", "--in", "--out"]),
+        (&["clip", "set", s.source_arg()], &["<ID>"]),
+    ] {
+        let run = s.run(args);
+        assert_eq!(run.code, 2, "{args:?}");
+        assert_eq!(run.stderr.trim().lines().count(), 1, "{}", run.stderr);
+        for word in wanted {
+            assert!(
+                run.stderr.contains(word),
+                "{args:?}: {word} not in {}",
+                run.stderr
+            );
+        }
+    }
 }
 
 #[test]

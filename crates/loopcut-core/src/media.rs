@@ -18,7 +18,7 @@ pub struct SourceFacts {
     pub has_audio: bool,
 }
 
-const PROBE_ENTRIES: &str = "format=duration:stream=index,codec_type,width,height,avg_frame_rate,r_frame_rate,duration:stream_side_data=rotation";
+const PROBE_ENTRIES: &str = "format=format_name,duration:stream=index,codec_type,width,height,avg_frame_rate,r_frame_rate,duration:stream_disposition=attached_pic:stream_side_data=rotation";
 
 /// Asks ffprobe about `source`.
 pub fn probe(source: &Path) -> Result<SourceFacts> {
@@ -80,6 +80,7 @@ struct Probe {
 
 #[derive(Deserialize)]
 struct ProbeFormat {
+    format_name: Option<String>,
     duration: Option<String>,
 }
 
@@ -93,6 +94,12 @@ struct ProbeStream {
     duration: Option<String>,
     #[serde(default)]
     side_data_list: Vec<SideData>,
+    disposition: Option<Disposition>,
+}
+
+#[derive(Deserialize)]
+struct Disposition {
+    attached_pic: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -106,8 +113,22 @@ fn parse(json: &str) -> Result<SourceFacts> {
     let video = probe
         .streams
         .iter()
-        .find(|s| s.codec_type.as_deref() == Some("video"))
+        // Cover art in an audio file is a "video" stream too.
+        .find(|s| {
+            s.codec_type.as_deref() == Some("video")
+                && s.disposition.as_ref().and_then(|d| d.attached_pic) != Some(1)
+        })
         .ok_or_else(|| Error("it has no picture".into()))?;
+    // A single image (JPEG, BMP, ...) has a picture and a 0.04 s length, but is not a video.
+    let still = |name: &str| name == "image2" || name.ends_with("_pipe");
+    if probe
+        .format
+        .as_ref()
+        .and_then(|f| f.format_name.as_deref())
+        .is_some_and(still)
+    {
+        return Err(Error("it is a still picture".into()));
+    }
     let seconds = |text: &Option<String>| {
         text.as_deref()
             .and_then(|t| t.parse::<f64>().ok())
@@ -190,6 +211,19 @@ mod tests {
         assert_eq!(f.fps, 29.97);
         assert_eq!(f.length, 3.0, "length is rounded down to the millisecond");
         assert!(!f.has_audio);
+    }
+
+    #[test]
+    fn cover_art_and_still_pictures_are_not_a_picture_of_a_video() {
+        let cover = r#"{"format":{"format_name":"mp3","duration":"3.0"},"streams":[{"codec_type":"audio"},{"codec_type":"video","width":64,"height":64,"avg_frame_rate":"90000/1","disposition":{"attached_pic":1}}]}"#;
+        let Error(why) = facts(cover).expect_err("cover art is not a picture");
+        assert!(why.contains("no picture"), "{why}");
+        let still = r#"{"format":{"format_name":"image2","duration":"0.04"},"streams":[{"codec_type":"video","width":64,"height":64,"avg_frame_rate":"25/1","disposition":{"attached_pic":0}}]}"#;
+        let Error(why) = facts(still).expect_err("a still is not a video");
+        assert!(why.contains("still picture"), "{why}");
+        // A real picture next to cover art is still found.
+        let both = cover.replace(r#""streams":["#, r#""streams":[{"codec_type":"video","width":320,"height":240,"avg_frame_rate":"30/1","disposition":{"attached_pic":0}},"#);
+        assert_eq!(facts(&both).unwrap().width, 320);
     }
 
     #[test]
