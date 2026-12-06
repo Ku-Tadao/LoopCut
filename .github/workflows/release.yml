@@ -35,4 +35,9 @@ jobs:
       - name: Create the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "LoopCut $GITHUB_REF_NAME" --notes-file .github/release-notes.md dist/*
+        # The artifacts keep their nsis/ and dmg/ folders, so attach the files inside them.
+        run: |
+          ls -R dist
+          mapfile -t files < <(find dist -type f)
+          test "${#files[@]}" -eq 2
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "LoopCut $GITHUB_REF_NAME" --notes-file .github/release-notes.md "${files[@]}"
