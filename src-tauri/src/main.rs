@@ -33,7 +33,7 @@ mod console {
     };
     use windows_sys::Win32::System::Console::{
         ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE,
-        STD_OUTPUT_HANDLE, SetStdHandle,
+        STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
     };
 
     /// Print into the terminal that started us. Output already redirected or piped (scripts,
@@ -42,21 +42,25 @@ mod console {
         // SAFETY: plain Win32 calls with valid arguments; the opened console handle is kept for the
         // life of the process on purpose.
         unsafe {
+            // Started by `cmd`, attaching swaps a redirected handle for the console's, so
+            // `loopcut show > file` would print to the terminal. Note them first, put them back after.
+            let handles = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+            let before = handles.map(|h| GetStdHandle(h));
             if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
                 return; // started without a terminal: nowhere to print
             }
-            for std_handle in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-                point_at_console(std_handle);
+            for (std_handle, was) in handles.into_iter().zip(before) {
+                if !was.is_null() && was != INVALID_HANDLE_VALUE {
+                    SetStdHandle(std_handle, was);
+                } else if std_handle != STD_INPUT_HANDLE {
+                    point_at_console(std_handle);
+                }
             }
         }
     }
 
     unsafe fn point_at_console(std_handle: STD_HANDLE) {
         unsafe {
-            let current = GetStdHandle(std_handle);
-            if !current.is_null() && current != INVALID_HANDLE_VALUE {
-                return;
-            }
             let conout: Vec<u16> = "CONOUT$\0".encode_utf16().collect();
             let console = CreateFileW(
                 conout.as_ptr(),

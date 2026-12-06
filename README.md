@@ -40,7 +40,7 @@ The installer does not put `loopcut` on your `PATH`. The one binary is both the 
 | Windows | `%LOCALAPPDATA%\LoopCut\loopcut.exe` |
 | macOS | `/Applications/LoopCut.app/Contents/MacOS/loopcut` |
 
-`ffmpeg` and `ffprobe` are in the same folder. Give an Agent this full path (or add the folder to your `PATH`, or on macOS `alias loopcut=/Applications/LoopCut.app/Contents/MacOS/loopcut`).
+`ffmpeg` and `ffprobe` are in the same folder, and on Windows so is `loopcut-cli.cmd`, the way to run commands from `cmd` or PowerShell (see Use). Give an Agent this full path (or add the folder to your `PATH`, or on macOS `alias loopcut=/Applications/LoopCut.app/Contents/MacOS/loopcut`).
 
 ## Build
 
@@ -109,7 +109,7 @@ At most six encodes are made per Clip. The text output prints a line for each re
 
 Every command that opens a Project (and every MCP tool) puts it on the recents list, a small JSON file in your app-data folder (`%APPDATA%\LoopCut\recents.json` on Windows, `~/Library/Application Support/LoopCut/recents.json` on macOS; the folder named by `LOOPCUT_DATA_DIR` instead, if set). It keeps the newest 20 and `recents` leaves out Projects whose file is gone.
 
-On Windows the release binary is a GUI program that attaches to the terminal that started it, so its output shows up in the terminal. `cmd` and PowerShell return the prompt before it finishes, though, and do not set the exit code: in scripts use `Start-Process -Wait`, pipe the output (`loopcut export ... | Out-String`), or use Git Bash.
+On Windows, run commands from `cmd` or PowerShell through `loopcut-cli.cmd`, which is beside `loopcut.exe` and takes the same arguments (`& "$env:LOCALAPPDATA\LoopCut\loopcut-cli.cmd" export video.mp4`). `loopcut.exe` is a window program, which those shells do not wait for: started directly, the prompt comes back before the output and the exit code is not set. The wrapper waits and passes the exit code on. Give an Agent `loopcut.exe` itself; it reads the output through a pipe, which waits.
 
 ### Agents: the MCP server
 

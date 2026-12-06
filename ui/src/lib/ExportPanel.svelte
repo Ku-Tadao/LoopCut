@@ -1,10 +1,10 @@
 <script lang="ts">
   import { baseName, megabytes, progressText } from './exporting'
-  import { cancel, exporting, openFolder, startExport } from './export.svelte'
+  import { cancel, exporting, openFolder, shownResult, startExport } from './export.svelte'
   import { app, press, selectedClip } from './state.svelte'
 
   const clip = $derived(selectedClip())
-  const result = $derived(exporting.result)
+  const result = $derived(shownResult())
 </script>
 
 <section aria-label="Export">
@@ -17,7 +17,8 @@
 
   {#if exporting.running}
     <div class="running" role="status">
-      <progress max="100" value={exporting.progress?.percent ?? 0}></progress>
+      <!-- No value yet (a GIF reads the whole clip for its colours first): a bar that moves, not one stuck at 0. -->
+      <progress max="100" value={exporting.progress?.percent || undefined}></progress>
       <span data-testid="export-progress">{exporting.progress ? progressText(exporting.progress) : 'Starting…'}</span>
       <button onclick={press(cancel)}>Cancel</button>
     </div>

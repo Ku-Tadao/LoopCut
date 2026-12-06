@@ -59,7 +59,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $installer = Get-Item target/release/bundle/nsis/*-setup.exe
           Start-Process -Wait -FilePath $installer.FullName -ArgumentList '/S'
-          node scripts/check-bundle.mjs "$env:LOCALAPPDATA\LoopCut"
+          node scripts/check-bundle.mjs "$env:LOCALAPPDATA\LoopCut" --installed
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # macOS: run the programs inside the built .app, then inside the app in the disk image.
