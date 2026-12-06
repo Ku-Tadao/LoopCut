@@ -8,27 +8,27 @@
 
   const rect = $derived(pictureRect(stage, picture))
   const saved = $derived(effective(app.opened!.project, selectedClip()).crop)
-  let drag = $state<{ from: Point; to: Point } | null>(null)
+  /** The drag in progress, in fractions of the picture, with where the capture area was when it began. */
+  let drag = $state<{ from: Point; to: Point; bounds: DOMRect } | null>(null)
   const shown = $derived((drag && cropFromDrag(drag.from, drag.to)) || saved)
 
-  const at = (event: PointerEvent): Point => {
-    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    return toFraction({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, rect)
-  }
+  const at = (event: PointerEvent, bounds: DOMRect): Point =>
+    toFraction({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, rect)
 
   function down(event: PointerEvent) {
-    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-    const from = at(event)
-    drag = { from, to: from }
+    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const from = at(event, bounds)
+    drag = { from, to: from, bounds }
   }
 
+  // The window follows the drag, so it goes on over the side panel and past the edge of the window.
   function move(event: PointerEvent) {
-    if (drag) drag.to = at(event)
+    if (drag && event.buttons) drag.to = at(event, drag.bounds)
   }
 
   function up(event: PointerEvent) {
     if (!drag) return
-    const box = cropFromDrag(drag.from, at(event))
+    const box = cropFromDrag(drag.from, at(event, drag.bounds))
     drag = null
     // A click that drew nothing keeps the mode on: try again, or press Escape.
     if (!box) return
@@ -36,6 +36,8 @@
     void setCrop(box)
   }
 </script>
+
+<svelte:window onpointermove={move} onpointerup={up} onpointercancel={() => (drag = null)} />
 
 <div class="picture" style:left="{rect.x}px" style:top="{rect.y}px" style:width="{rect.w}px" style:height="{rect.h}px">
   {#if shown}
@@ -56,9 +58,6 @@
     role="application"
     aria-label="Drag on the picture to draw the crop"
     onpointerdown={down}
-    onpointermove={move}
-    onpointerup={up}
-    onpointercancel={() => (drag = null)}
   >
     <span>Drag on the picture to crop · Esc cancels</span>
   </div>

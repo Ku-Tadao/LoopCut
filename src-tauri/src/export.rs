@@ -51,7 +51,9 @@ impl Running {
     pub fn cancel_and_wait(&self) {
         self.cancel();
         let running = self.cancel.lock().unwrap();
-        let _ = self.ended.wait_timeout_while(running, STOP_WAIT, |r| r.is_some());
+        let _ = self
+            .ended
+            .wait_timeout_while(running, STOP_WAIT, |r| r.is_some());
     }
 }
 
@@ -79,7 +81,12 @@ pub struct Outcome {
 }
 
 /// Exports clip `clip`, or every clip whose export is on, calling `told` when the news changes.
-fn run(loaded: &Loaded, clip: Option<&str>, cancel: &AtomicBool, told: &mut dyn FnMut(Told)) -> Outcome {
+fn run(
+    loaded: &Loaded,
+    clip: Option<&str>,
+    cancel: &AtomicBool,
+    told: &mut dyn FnMut(Told),
+) -> Outcome {
     let mut last: Option<Told> = None;
     let mut place = (0, 0);
     let mut tell = |clip: &Clip, (index, total): (usize, usize), percent: u32, attempt: usize| {
@@ -96,16 +103,32 @@ fn run(loaded: &Loaded, clip: Option<&str>, cancel: &AtomicBool, told: &mut dyn 
             told(news);
         }
     };
-    let result = export::export(loaded, clip, &Default::default(), None, cancel, &mut |progress| match progress {
-        Progress::Started { clip, index, total } => {
-            place = (index, total);
-            tell(clip, place, 0, 1);
-        }
-        Progress::Encoding { clip, fraction, attempt, .. } => tell(clip, place, (fraction * 100.0) as u32, attempt),
-        Progress::Finished { clip, .. } => tell(clip, place, 100, 1),
-    });
+    let result = export::export(
+        loaded,
+        clip,
+        &Default::default(),
+        None,
+        cancel,
+        &mut |progress| match progress {
+            Progress::Started { clip, index, total } => {
+                place = (index, total);
+                tell(clip, place, 0, 1);
+            }
+            Progress::Encoding {
+                clip,
+                fraction,
+                attempt,
+                ..
+            } => tell(clip, place, (fraction * 100.0) as u32, attempt),
+            Progress::Finished { clip, .. } => tell(clip, place, 100, 1),
+        },
+    );
     match result {
-        Ok(exported) => Outcome { exported, error: None, cancelled: false },
+        Ok(exported) => Outcome {
+            exported,
+            error: None,
+            cancelled: false,
+        },
         Err(failed) => Outcome {
             exported: failed.exported,
             error: Some(failed.error.to_string()),
@@ -166,15 +189,26 @@ mod tests {
 
     impl Folder {
         fn new(label: &str) -> (Folder, Loaded) {
-            let folder = std::env::temp_dir().join(format!("loopcut-export-{}-{label}", std::process::id()));
+            let folder =
+                std::env::temp_dir().join(format!("loopcut-export-{}-{label}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).unwrap();
             let source = folder.join("demo.mp4");
-            let out = std::process::Command::new(find_tool("ffmpeg").expect("run `node scripts/fetch-ffmpeg.mjs`"))
-                .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=2"])
-                .arg(&source)
-                .output()
-                .unwrap();
+            let out = std::process::Command::new(
+                find_tool("ffmpeg").expect("run `node scripts/fetch-ffmpeg.mjs`"),
+            )
+            .args([
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x120:rate=30:duration=2",
+            ])
+            .arg(&source)
+            .output()
+            .unwrap();
             assert!(out.status.success());
             (Folder(folder), project::create(&source).unwrap())
         }
@@ -214,7 +248,9 @@ mod tests {
         let (f, loaded) = Folder::new("one");
         let loaded = with_clips(loaded, &[(0.5, 1.5), (0.0, 0.5)]);
         let mut told = Vec::new();
-        let outcome = run(&loaded, Some("c1"), &AtomicBool::new(false), &mut |p| told.push(p));
+        let outcome = run(&loaded, Some("c1"), &AtomicBool::new(false), &mut |p| {
+            told.push(p)
+        });
 
         assert_eq!(outcome.error, None);
         assert!(!outcome.cancelled);
@@ -222,21 +258,46 @@ mod tests {
         assert_eq!(f.exports(), ["demo-clip 1.gif"]);
         assert!(outcome.exported[0].bytes > 0 && outcome.exported[0].attempts == 1);
         let first = told.first().unwrap();
-        assert_eq!((first.clip_id.as_str(), first.name.as_str(), first.index, first.total, first.percent), ("c1", "clip 1", 1, 1, 0));
+        assert_eq!(
+            (
+                first.clip_id.as_str(),
+                first.name.as_str(),
+                first.index,
+                first.total,
+                first.percent
+            ),
+            ("c1", "clip 1", 1, 1, 0)
+        );
         assert_eq!(told.last().unwrap().percent, 100);
-        assert!(told.windows(2).all(|w| w[0].percent <= w[1].percent), "progress only goes forward");
-        assert!(told.windows(2).all(|w| w[0] != w[1]), "the same news is not sent twice");
+        assert!(
+            told.windows(2).all(|w| w[0].percent <= w[1].percent),
+            "progress only goes forward"
+        );
+        assert!(
+            told.windows(2).all(|w| w[0] != w[1]),
+            "the same news is not sent twice"
+        );
     }
 
     #[test]
     fn export_all_writes_every_clip_whose_export_is_on_one_after_another() {
         let (f, loaded) = Folder::new("all");
         let loaded = with_clips(loaded, &[(0.0, 0.5), (0.5, 1.0), (1.0, 1.5)]);
-        let loaded = project::update_open(&loaded, |p| p.set_clip("c2", project::ClipChange { export: Some(false), ..Default::default() }))
-            .unwrap()
-            .0;
+        let loaded = project::update_open(&loaded, |p| {
+            p.set_clip(
+                "c2",
+                project::ClipChange {
+                    export: Some(false),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap()
+        .0;
         let mut seen = Vec::new();
-        let outcome = run(&loaded, None, &AtomicBool::new(false), &mut |p| seen.push((p.index, p.total)));
+        let outcome = run(&loaded, None, &AtomicBool::new(false), &mut |p| {
+            seen.push((p.index, p.total))
+        });
 
         assert_eq!(outcome.error, None);
         assert_eq!(f.exports(), ["demo-clip 1.gif", "demo-clip 3.gif"]);
@@ -249,7 +310,9 @@ mod tests {
         let loaded = with_clips(loaded, &[(0.0, 1.0), (1.0, 2.0)]);
         let cancel = AtomicBool::new(false);
         // The user presses cancel as the first clip starts.
-        let outcome = run(&loaded, None, &cancel, &mut |_| cancel.store(true, Ordering::Relaxed));
+        let outcome = run(&loaded, None, &cancel, &mut |_| {
+            cancel.store(true, Ordering::Relaxed)
+        });
 
         assert!(outcome.cancelled);
         assert!(outcome.error.is_some());
@@ -262,20 +325,48 @@ mod tests {
         let (f, loaded) = Folder::new("target");
         let loaded = with_clips(loaded, &[(0.0, 1.0), (1.0, 2.0)]);
         let loaded = project::update_open(&loaded, |p| {
-            p.set_settings(None, SettingsChange { size_target_mb: Some(Some(0.0005)), ..Default::default() })?;
-            p.set_settings(Some("c1"), SettingsChange { size_target_mb: Some(None), ..Default::default() })
+            p.set_settings(
+                None,
+                SettingsChange {
+                    size_target_mb: Some(Some(0.0005)),
+                    ..Default::default()
+                },
+            )?;
+            p.set_settings(
+                Some("c1"),
+                SettingsChange {
+                    size_target_mb: Some(None),
+                    ..Default::default()
+                },
+            )
         })
         .unwrap()
         .0;
         let mut attempts = Vec::new();
-        let outcome = run(&loaded, None, &AtomicBool::new(false), &mut |p| attempts.push(p.attempt));
+        let outcome = run(&loaded, None, &AtomicBool::new(false), &mut |p| {
+            attempts.push(p.attempt)
+        });
 
         let error = outcome.error.expect("the second clip cannot be 500 bytes");
-        assert!(error.contains("clip c2") && error.contains("cannot fit the 0.0005 MB size target"), "{error}");
+        assert!(
+            error.contains("clip c2") && error.contains("cannot fit the 0.0005 MB size target"),
+            "{error}"
+        );
         assert!(!outcome.cancelled);
-        assert_eq!(outcome.exported.len(), 1, "the clip finished before the failure is reported");
-        assert_eq!(f.exports(), ["demo-clip 1.gif"], "the failed clip leaves no file");
-        assert!(attempts.iter().any(|a| *a > 1), "the retries were told: {attempts:?}");
+        assert_eq!(
+            outcome.exported.len(),
+            1,
+            "the clip finished before the failure is reported"
+        );
+        assert_eq!(
+            f.exports(),
+            ["demo-clip 1.gif"],
+            "the failed clip leaves no file"
+        );
+        assert!(
+            attempts.iter().any(|a| *a > 1),
+            "the retries were told: {attempts:?}"
+        );
     }
 
     #[test]
@@ -289,7 +380,10 @@ mod tests {
     fn only_one_export_runs_at_a_time() {
         let running = Running::default();
         let first = running.begin().unwrap();
-        assert_eq!(running.begin().err().unwrap(), "an export is already running");
+        assert_eq!(
+            running.begin().err().unwrap(),
+            "an export is already running"
+        );
         running.end();
         assert!(running.begin().is_ok());
         assert!(!first.load(Ordering::Relaxed));
@@ -322,7 +416,10 @@ mod tests {
             })
         };
         running.cancel_and_wait();
-        assert!(cleaned.load(Ordering::Relaxed), "exit returned before the export had cleaned up");
+        assert!(
+            cleaned.load(Ordering::Relaxed),
+            "exit returned before the export had cleaned up"
+        );
         worker.join().unwrap();
     }
 }
