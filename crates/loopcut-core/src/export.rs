@@ -32,9 +32,9 @@ pub enum Progress<'a> {
         index: usize,
         total: usize,
     },
-    /// How much of the clip is encoded, from 0 to 1, by attempt number `attempt` (counting from
-    /// 1) with the settings `encode`. With a size target the fraction starts over for each
-    /// attempt; one after the first means the attempt before it was over the target.
+    /// How much of the clip is encoded, from 0 to 1, by attempt number `attempt`, which
+    /// counts from 1, with the settings `encode`. With a size target the fraction starts over for
+    /// each attempt; one after the first means the attempt before it was over the target.
     Encoding {
         clip: &'a Clip,
         fraction: f64,
