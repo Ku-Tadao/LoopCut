@@ -4,7 +4,7 @@ LoopCut is a local-first video trimmer for Windows 11 and Apple Silicon Macs. Op
 
 The whole edit (the Project) lives in one readable file next to the Source. The app, a command line and an MCP server all edit that same file, so an Agent can adjust an edit while you watch. An Agent sees the Project and facts about the Source, never the picture or sound. Words are used as in [GLOSSARY.md](GLOSSARY.md).
 
-**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it, and shows its Clips and Bookmarks on a zoomable timeline (editing them in the window is next); the command line edits the Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
+**Status:** work in progress toward v0.1.0. Today the `loopcut` window opens a Source, plays it (through a small temporary preview copy, made with FFmpeg and deleted when you are done, if the window cannot decode the Source itself), and shows its Clips and Bookmarks on a zoomable timeline (editing them in the window is next); the command line edits the Project, and `loopcut mcp` serves it to an Agent. Installers are built on every pull request and attached to each tagged pre-release (see Install).
 
 ## Install
 

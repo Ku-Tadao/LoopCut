@@ -5,6 +5,7 @@
 mod cli;
 mod gui;
 mod mcp;
+mod preview;
 mod watch;
 
 fn main() {

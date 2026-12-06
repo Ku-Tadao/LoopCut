@@ -98,3 +98,9 @@ export const onFileDrop = (over: (holding: boolean) => void, drop: (paths: strin
       drop(payload.paths)
     }
   })
+
+/** Makes a small copy of a source the window can play, and gives its path. Rejects with a message. */
+export const makePreview = (path: string) => invoke<string>('make_preview', { path })
+
+/** Deletes the preview copy, if there is one. */
+export const discardPreview = () => invoke<void>('discard_preview')
