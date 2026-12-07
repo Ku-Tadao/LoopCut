@@ -3,6 +3,7 @@
   import { onFileDrop, startPath } from './lib/api'
   import { exporting, exportSelectedOrAll, followExport, startExport } from './lib/export.svelte'
   import { baseName } from './lib/exporting'
+  import Help from './lib/Help.svelte'
   import Icon from './lib/Icon.svelte'
   import Player from './lib/Player.svelte'
   import Projects from './lib/Projects.svelte'
@@ -34,6 +35,7 @@
   let holdingFile = $state(false)
   /** The list of recent projects, slid over an open project by the logo. With nothing open it is always there. */
   let showProjects = $state(false)
+  let help: HTMLDialogElement
 
   const MAC = navigator.userAgent.includes('Mac')
   const facts = $derived(app.opened?.facts)
@@ -50,6 +52,7 @@
 
   function keydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
+    if (help.open) return
     if (showProjects && event.key === 'Escape') {
       showProjects = false
       return
@@ -87,6 +90,7 @@
       delete: removeSelected,
       backspace: removeSelected, // the Delete key of a Mac keyboard
       escape,
+      '?': () => help.showModal(),
     }
     const run = action[key]
     if (run) {
@@ -125,6 +129,7 @@
       </div>
     {/if}
     <span class="gap"></span>
+    <button class="ib" title="How LoopCut works (?)" aria-label="Help" onclick={() => help.showModal()}><Icon name="help" /></button>
     <button class="ib" title="Open video" aria-label="Open video" onclick={press(pickAndOpen)}><Icon name="open" /></button>
     {#if app.opened}
       <button class="ib" title="Undo (Ctrl+Z)" aria-label="Undo" onclick={press(undo)}><Icon name="undo" /></button>
@@ -175,6 +180,7 @@
         <h1>Cut a video into loops</h1>
         <p>Open a video, or drop one on this window.</p>
         <button class="go" onclick={press(pickAndOpen)}><Icon name="open" />Open video</button>
+        <div class="steps"><Help /></div>
       </div>
     </div>
   {/if}
@@ -192,6 +198,14 @@
       </button>
     </div>
   {/if}
+
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Esc closes it; the click is for the backdrop) -->
+  <dialog bind:this={help} aria-label="How LoopCut works" onclick={(e) => e.target === help && help.close()}>
+    <div class="help">
+      <h2 class="heading">How LoopCut works <button class="ib" aria-label="Close" onclick={() => help.close()}><Icon name="close" /></button></h2>
+      <Help keys />
+    </div>
+  </dialog>
 
   {#if holdingFile}
     <div class="drop">Drop to open</div>
@@ -365,6 +379,30 @@
     width: 20px;
     height: 20px;
     border-width: 5px;
+  }
+  .steps {
+    margin-top: 28px;
+    padding-top: 24px;
+    border-top: 1px solid var(--ln);
+  }
+  dialog {
+    padding: 0;
+    border: 1px solid var(--ln2);
+    border-radius: var(--rad);
+    background: var(--p);
+    color: var(--tx);
+    box-shadow: 0 24px 60px #000a;
+  }
+  dialog::backdrop {
+    background: #0f1012b3;
+  }
+  .help {
+    padding: 18px 22px 22px;
+  }
+  .help h2 {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
   }
   .menu {
     position: fixed;

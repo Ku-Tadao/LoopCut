@@ -126,6 +126,7 @@ LoopCut starts with a list of the videos you worked on lately. Click one to carr
 | `Esc` | Cancel the crop, close a menu, or deselect |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo (Cmd on a Mac) |
 | Ctrl+E | Export (Cmd on a Mac) |
+| `?` | Show the help: the first steps and these shortcuts |
 
 ## Good to know
 
