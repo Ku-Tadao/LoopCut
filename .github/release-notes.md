@@ -7,6 +7,11 @@ LoopCut for Windows 11 and Apple Silicon Macs. Each download has FFmpeg inside, 
 
 Installing over an older version keeps your projects.
 
+## New in 0.2.1
+
+- The start screen shows the four steps to a first clip.
+- A **?** button at the top (or the `?` key) shows those steps and every shortcut.
+
 ## New in 0.2
 
 - A new look for the window, with a filmstrip of the video on the timeline and a thumbnail for every clip.
