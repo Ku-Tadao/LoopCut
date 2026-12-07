@@ -10,14 +10,14 @@ LoopCut runs entirely on your computer. It never goes online and collects nothin
 
 | Your computer | Download |
 | --- | --- |
-| Windows 11 | [LoopCut_0.2.0_x64-setup.exe](https://github.com/Ku-Tadao/LoopCut/releases/download/v0.2.0/LoopCut_0.2.0_x64-setup.exe) |
-| Mac with Apple Silicon (M1 or newer) | [LoopCut_0.2.0_aarch64.dmg](https://github.com/Ku-Tadao/LoopCut/releases/download/v0.2.0/LoopCut_0.2.0_aarch64.dmg) |
+| Windows 11 | [LoopCut_0.2.1_x64-setup.exe](https://github.com/Ku-Tadao/LoopCut/releases/download/v0.2.1/LoopCut_0.2.1_x64-setup.exe) |
+| Mac with Apple Silicon (M1 or newer) | [LoopCut_0.2.1_aarch64.dmg](https://github.com/Ku-Tadao/LoopCut/releases/download/v0.2.1/LoopCut_0.2.1_aarch64.dmg) |
 
 Everything LoopCut needs is inside the download. Older versions are on the [releases page](https://github.com/Ku-Tadao/LoopCut/releases). Intel Macs are not supported.
 
 ## Install on Windows
 
-1. Download `LoopCut_0.2.0_x64-setup.exe` from the table above and open it.
+1. Download `LoopCut_0.2.1_x64-setup.exe` from the table above and open it.
 2. Windows may show a blue box saying "Windows protected your PC". Click **More info**, then **Run anyway**. (It appears because the installer is not code-signed.)
 3. Click through the installer. It needs no administrator password and installs only for you.
 4. Open **LoopCut** from the Start menu.
@@ -26,7 +26,7 @@ To update, download the newer installer and run it the same way. Your projects a
 
 ## Install on a Mac
 
-1. Download `LoopCut_0.2.0_aarch64.dmg` from the table above and open it.
+1. Download `LoopCut_0.2.1_aarch64.dmg` from the table above and open it.
 2. Drag **LoopCut** onto the **Applications** folder in the window that appears.
 3. Open **LoopCut** from Applications. macOS says it cannot check the app for malicious software. Click **Done**. (It appears because the app is not notarized by Apple.)
 4. Open **System Settings**, go to **Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to LoopCut. Confirm, and enter your password or use Touch ID if asked.
@@ -126,6 +126,7 @@ LoopCut starts with a list of the videos you worked on lately. Click one to carr
 | `Esc` | Cancel the crop, close a menu, or deselect |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo (Cmd on a Mac) |
 | Ctrl+E | Export (Cmd on a Mac) |
+| `?` | Show the help: the first steps and these shortcuts |
 
 ## Good to know
 
