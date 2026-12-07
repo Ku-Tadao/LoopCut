@@ -7,17 +7,14 @@ LoopCut for Windows 11 and Apple Silicon Macs. Each download has FFmpeg inside, 
 
 Installing over an older version keeps your projects.
 
-## New in 0.2.1
+## LoopCut 1.0
 
-- The start screen shows the four steps to a first clip.
-- A **?** button at the top (or the `?` key) shows those steps and every shortcut.
+The first full release. LoopCut cuts the good parts out of a video and saves each one as a GIF, WebP, WebM or MP4.
 
-## New in 0.2
-
-- A new look for the window, with a filmstrip of the video on the timeline and a thumbnail for every clip.
-- The start screen lists your recent projects. Click the LoopCut mark at the top left to switch between them.
-- Right-click a clip or bookmark to remove it.
-- Projects are kept in LoopCut's own folder (`%APPDATA%\LoopCut\projects`, or `~/Library/Application Support/LoopCut/projects` on a Mac) and no longer beside the video. A project from 0.1 is moved there the first time its video is opened.
+- Drag on a filmstrip timeline to make clips, crop the picture, and export every clip at once.
+- A size target keeps each file under the size you set.
+- The start screen lists your recent projects and the four steps to a first clip. The **?** button shows every shortcut.
+- An AI assistant such as Claude can edit a project through the built-in MCP server, and there is a command line.
 
 LoopCut runs only on your machine and makes no network calls.
 

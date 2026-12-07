@@ -1,6 +1,6 @@
 [package]
 name = "loopcut"
-version = "0.2.1"
+version = "1.0.0"
 description = "Local-first video trimmer: cut sections out of a video and export them as GIF, WebP, WebM or MP4"
 license = "MIT"
 edition = "2024"
